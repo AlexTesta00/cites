@@ -178,7 +178,8 @@
     transition: background-color 0.25s, border-color 0.25s, color 0.25s;
   }
   .chip[aria-pressed="true"],
-  .chip[aria-selected="true"] {
+  .chip[aria-selected="true"],
+  .chip[aria-checked="true"] {
     background: var(--color-ink);
     border-color: var(--color-ink);
     color: var(--color-paper);
@@ -448,6 +449,165 @@
 .tpl-card[aria-pressed="true"] .tpl-thumb {
   outline: 2px solid var(--color-ink);
   outline-offset: 3px;
+}
+
+/* Editor su telefono e tablet (sotto i 1024px): una schermata fissa grande quanto la parte
+   visibile dello schermo (--vv-h e --vv-top arrivano da visualViewport, vedi main.js),
+   anteprima in alto e pannelli a schede in basso. Con la tastiera aperta (html.composing)
+   restano solo l'anteprima e il pannello con il campo di testo. */
+.compose-done {
+  display: none;
+}
+@media (max-width: 1023.98px) {
+  html:has(> body[data-page="create"]) {
+    height: 100%;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+  /* overflow: clip e non hidden: così né il browser né il focus possono far scorrere la pagina. */
+  body[data-page="create"] {
+    touch-action: manipulation;
+    position: fixed;
+    inset: var(--vv-top, 0px) 0 auto;
+    display: flex;
+    flex-direction: column;
+    height: var(--vv-h, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+    overflow: clip;
+    overscroll-behavior: none;
+  }
+  body[data-page="create"] :is(a, button, label, input, select, textarea) {
+    touch-action: manipulation;
+  }
+  body[data-page="create"] [data-editor-bar] {
+    flex: none;
+  }
+  .editor {
+    --sheet-h: clamp(10.5rem, calc(var(--vv-h, 100dvh) * 0.38), 22rem);
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .editor > .stage {
+    order: 1;
+    flex: 1 1 auto;
+    min-height: 8rem;
+    overflow: hidden;
+    overflow: clip;
+  }
+  .editor > [data-panel-text],
+  .editor > [data-panel-right] {
+    order: 2;
+    display: none;
+    flex: none;
+    height: var(--sheet-h);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--color-line);
+    background: var(--color-paper);
+  }
+  .editor > [data-panel-right] > [data-tabpanel] {
+    flex: none;
+    min-height: auto;
+  }
+  .editor > [data-sheet-tabs] {
+    order: 3;
+    flex: none;
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+  .editor[data-sheet-open="true"][data-sheet="text"] > [data-panel-text] {
+    display: block;
+  }
+  .editor[data-sheet-open="true"]:is([data-sheet="templates"], [data-sheet="custom"]) > [data-panel-right] {
+    display: flex;
+  }
+  /* Pannello chiuso: nessuna scheda appare accesa */
+  .editor[data-sheet-open="false"] > [data-sheet-tabs] .chip[aria-selected="true"] {
+    border-color: var(--color-line);
+    background: var(--color-paper-2);
+    color: var(--color-ink);
+  }
+
+  /* Tastiera aperta: restano l'anteprima e il pannello con il campo. Con poco spazio
+     il pannello ha la precedenza sull'anteprima. */
+  .composing [data-editor-bar],
+  .composing .editor > [data-sheet-tabs],
+  .composing .editor > .stage > :not([data-preview-wrap]) {
+    display: none;
+  }
+  .composing .editor {
+    --sheet-h: max(min(9.5rem, calc(var(--vv-h, 100dvh) - 3.5rem)), calc(var(--vv-h, 100dvh) * 0.56));
+  }
+  .composing .editor > .stage {
+    min-height: 0;
+  }
+  .composing .compose-done {
+    display: inline-flex;
+  }
+  .composing #quote {
+    min-height: 5.5rem;
+  }
+}
+
+/* Editor su computer: occupa esattamente lo spazio sotto l'intestazione, qualunque sia la sua altezza. */
+@media (min-width: 1024px) {
+  body[data-page="create"] {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  body[data-page="create"] > .editor {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+
+/* Telefono in orizzontale (anche con la tastiera aperta): anteprima a sinistra, pannello e
+   schede a destra. Il pannello resta sempre aperto e la barra dei segni sta su una riga. */
+@media (min-width: 600px) and (max-width: 1023.98px) and (max-height: 500px) {
+  .editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(22rem, 46%);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .editor > .stage {
+    grid-area: 1 / 1 / 3 / 2;
+    min-height: 0;
+  }
+  .editor > [data-panel-text],
+  .editor > [data-panel-right] {
+    grid-area: 1 / 2 / 2 / 3;
+    height: auto;
+    min-height: 0;
+    border-top: 0;
+    border-left: 1px solid var(--color-line);
+  }
+  .editor[data-sheet="text"] > [data-panel-text] {
+    display: block;
+  }
+  .editor:is([data-sheet="templates"], [data-sheet="custom"]) > [data-panel-right] {
+    display: flex;
+  }
+  .editor > [data-sheet-tabs] {
+    grid-area: 2 / 2 / 3 / 3;
+    border-left: 1px solid var(--color-line);
+  }
+  .editor [data-templates] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .editor [data-marks-bar] {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    padding: 0.375rem 0.5rem;
+  }
+  .editor [data-marks-bar] > :first-child {
+    display: flex;
+  }
+  .editor [data-marks-bar] :is([data-action="auto-marks"], [data-action="clear-marks"]) {
+    display: none;
+  }
 }
 
 /* Cursore personalizzato: solo con mouse e senza riduzione del movimento */

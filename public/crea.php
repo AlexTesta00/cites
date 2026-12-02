@@ -23,12 +23,14 @@ render_head([
     'og_title' => $ogTitle,
     'og_description' => $ogDescription,
     'robots' => $shared !== null ? 'noindex,follow' : 'index,follow',
+    // Su Android la tastiera restringe la pagina invece di coprirla (iOS usa visualViewport, vedi main.js).
+    'viewport' => 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content',
 ]);
 
 $other = cites_lang() === 'it' ? 'en' : 'it';
 ?>
 <header class="sticky top-0 z-40 border-b border-line bg-paper/90 backdrop-blur-md" data-editor-bar>
-  <div class="flex items-center justify-between gap-3 px-4 py-2.5 md:px-6">
+  <div class="flex items-center justify-between gap-3 px-3 py-1.5 sm:px-4 md:px-6 lg:py-2.5">
     <a href="<?= e(page_path('home')) ?>" class="flex items-center gap-2.5 text-[1.375rem] font-semibold tracking-[-0.05em]" aria-label="<?= te('nav.home') ?>" data-transition>
       <?= logo_mark('size-7') ?><span aria-hidden="true">cites</span>
     </a>
@@ -38,8 +40,8 @@ $other = cites_lang() === 'it' ? 'en' : 'it';
         <span aria-hidden="true" class="text-muted"><?= te('lang.current.short') ?> / </span><?= te('lang.other.short') ?>
       </a>
       <button type="button" class="btn btn-ghost hidden px-4 md:inline-flex" data-action="copy-link"><?= icon('link', 18) ?><span><?= te('ed.copyLink') ?></span></button>
-      <button type="button" class="btn btn-ghost px-3 sm:px-4" data-action="share" hidden><?= icon('share', 18) ?><span class="hidden sm:inline"><?= te('ed.share') ?></span></button>
-      <button type="button" class="btn btn-ink btn-arrow pl-5" data-action="download">
+      <button type="button" class="btn btn-ghost px-3 max-lg:min-h-11 sm:px-4" data-action="share" hidden><?= icon('share', 18) ?><span class="hidden sm:inline"><?= te('ed.share') ?></span></button>
+      <button type="button" class="btn btn-ink btn-arrow pl-5 max-lg:min-h-11 max-lg:pl-4" data-action="download">
         <span data-download-label data-single="<?= te('ed.download') ?>" data-multi="<?= te('ed.download.zip') ?>"><?= te('ed.download') ?></span>
         <span class="btn-arrow-icon bg-lime text-ink"><?= icon('download', 16, 2) ?></span>
       </button>
@@ -47,12 +49,12 @@ $other = cites_lang() === 'it' ? 'en' : 'it';
   </div>
 </header>
 
-<main id="main" class="editor lg:grid lg:h-[calc(100dvh-4.0625rem)] lg:grid-cols-[18rem_minmax(0,1fr)_20rem] xl:grid-cols-[21rem_minmax(0,1fr)_25rem]" data-editor>
+<main id="main" class="editor lg:grid lg:grid-cols-[18rem_minmax(0,1fr)_20rem] xl:grid-cols-[21rem_minmax(0,1fr)_25rem]" data-editor data-sheet="text" data-sheet-open="true">
   <noscript><p class="p-6 text-lg"><?= te('ed.noscript') ?></p></noscript>
 
   <!-- Anteprima -->
-  <section class="stage sticky top-[4.0625rem] z-30 flex flex-col border-b border-line bg-paper-3/70 backdrop-blur-sm lg:static lg:order-2 lg:h-full lg:border-b-0 lg:bg-paper-3" aria-label="<?= te('ed.preview') ?>">
-    <div class="flex items-center gap-2 border-b border-line px-3 py-2 md:px-5">
+  <section class="stage relative z-30 flex min-h-0 flex-col bg-paper-3 lg:order-2 lg:h-full" aria-label="<?= te('ed.preview') ?>">
+    <div class="flex items-center gap-2 border-b border-line px-3 py-1.5 sm:py-2 md:px-5">
       <div class="scrollbar-none flex min-w-0 flex-1 gap-1.5 overflow-x-auto" role="radiogroup" aria-label="<?= te('ed.format') ?>" data-formats></div>
       <label class="label hidden shrink-0 cursor-pointer items-center gap-2 text-ink-2" title="<?= te('ed.safe.hint') ?>" data-safe-toggle>
         <input type="checkbox" class="peer sr-only" data-input="safe">
@@ -60,7 +62,8 @@ $other = cites_lang() === 'it' ? 'en' : 'it';
       </label>
       <button type="button" class="chip min-h-10 shrink-0 text-[0.8125rem]" aria-pressed="false" data-action="phone"><?= icon('phone', 16) ?><span class="hidden sm:inline"><?= te('ed.phone') ?></span><span class="sr-only sm:hidden"><?= te('ed.phone') ?></span></button>
     </div>
-    <div class="relative flex min-h-0 flex-1 items-center justify-center p-3 max-lg:h-[clamp(15rem,44svh,32rem)] max-lg:flex-none md:p-8" data-preview-wrap>
+    <div class="relative flex min-h-0 flex-1 items-center justify-center p-2.5 sm:p-4 lg:p-8" data-preview-wrap>
+      <button type="button" class="compose-done btn btn-ink absolute right-2.5 top-2.5 z-10 min-h-10 px-4 text-sm shadow-[0_10px_24px_-12px_rgba(0,0,0,0.6)]" data-action="done-typing"><?= te('ed.done') ?></button>
       <div class="device" data-device>
         <div class="device-screen" data-device-screen>
           <div class="device-chrome device-status" aria-hidden="true">
@@ -102,10 +105,13 @@ $other = cites_lang() === 'it' ? 'en' : 'it';
       <p class="label pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-paper-2/90 px-3 py-1.5 text-muted opacity-0 transition-opacity" data-page-indicator aria-hidden="true"></p>
     </div>
     <!-- Segni a mano -->
-    <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-line bg-paper/70 px-3 py-2.5" role="toolbar" aria-label="<?= te('ed.marks') ?>" data-marks-bar>
-      <div class="flex gap-1" role="radiogroup" aria-label="<?= te('ed.marks') ?>" data-tools></div>
-      <div class="flex items-center gap-1" data-swatches aria-label="<?= te('ed.hl') ?>" role="radiogroup"></div>
-      <div class="flex items-center gap-1">
+    <div class="flex items-center gap-2 border-t border-line bg-paper/70 px-2 py-1.5 sm:flex-wrap sm:justify-center sm:gap-x-4 sm:gap-y-2 sm:px-3 sm:py-2.5" role="toolbar" aria-label="<?= te('ed.marks') ?>" data-marks-bar>
+      <!-- Su telefono strumenti e colori scorrono in orizzontale; annulla e ripeti restano fermi -->
+      <div class="scrollbar-none flex min-w-0 flex-1 items-center gap-3 overflow-x-auto sm:contents">
+        <div class="flex shrink-0 gap-1" role="radiogroup" aria-label="<?= te('ed.marks') ?>" data-tools></div>
+        <div class="flex shrink-0 items-center gap-1" data-swatches aria-label="<?= te('ed.hl') ?>" role="radiogroup"></div>
+      </div>
+      <div class="flex shrink-0 items-center gap-1">
         <button type="button" class="inline-flex size-10 items-center justify-center rounded-full hover:bg-paper-3 disabled:opacity-35" data-action="undo" aria-label="<?= te('ed.undo') ?>" disabled><?= icon('undo', 18) ?></button>
         <button type="button" class="inline-flex size-10 items-center justify-center rounded-full hover:bg-paper-3 disabled:opacity-35" data-action="redo" aria-label="<?= te('ed.redo') ?>" disabled><?= icon('redo', 18) ?></button>
         <button type="button" class="chip hidden min-h-10 text-[0.8125rem] sm:inline-flex" data-action="auto-marks"><?= te('ed.marks.auto') ?></button>
@@ -115,9 +121,17 @@ $other = cites_lang() === 'it' ? 'en' : 'it';
     </div>
   </section>
 
+  <!-- Su telefono e tablet: schede dei pannelli in basso (toccando quella attiva il pannello si chiude) -->
+  <div class="flex gap-1.5 border-t border-line bg-paper px-2 pt-2 lg:hidden" role="tablist" aria-label="<?= te('ed.sheets') ?>" data-sheet-tabs>
+    <button type="button" role="tab" id="sheet-tab-text" class="chip min-h-10 flex-1 justify-center" aria-selected="true" aria-controls="panel-text" data-sheet-tab="text"><?= te('ed.panel.text') ?></button>
+    <button type="button" role="tab" id="sheet-tab-templates" class="chip min-h-10 flex-1 justify-center" aria-selected="false" aria-controls="panel-templates" tabindex="-1" data-sheet-tab="templates"><?= te('ed.panel.templates') ?></button>
+    <button type="button" role="tab" id="sheet-tab-custom" class="chip min-h-10 flex-1 justify-center" aria-selected="false" aria-controls="panel-custom" tabindex="-1" data-sheet-tab="custom"><?= te('ed.panel.custom') ?></button>
+  </div>
+
   <!-- Testo e pagine -->
-  <aside class="panel border-line lg:order-1 lg:overflow-y-auto lg:border-r" aria-label="<?= te('ed.panel.text') ?>" data-panel-text>
-    <div class="space-y-6 p-5 md:p-6">
+  <!-- I contenitori che scorrono sono "relative": le caselle sr-only (assolute) restano dentro di loro -->
+  <aside id="panel-text" class="panel relative border-line lg:order-1 lg:overflow-y-auto lg:border-r" aria-label="<?= te('ed.panel.text') ?>" data-panel-text>
+    <div class="space-y-5 p-4 sm:space-y-6 sm:p-5 md:p-6">
       <div>
         <div class="flex items-baseline justify-between">
           <label for="quote" class="label text-ink-2"><?= te('ed.text') ?></label>
@@ -163,17 +177,17 @@ $other = cites_lang() === 'it' ? 'en' : 'it';
 
   <!-- Template e personalizzazione -->
   <aside class="panel flex flex-col border-line lg:order-3 lg:overflow-hidden lg:border-l" aria-label="<?= te('ed.panel.templates') ?>" data-panel-right>
-    <div class="sticky top-[calc(4.0625rem+var(--stage-h,0px))] z-10 flex gap-1 border-b border-t border-line bg-paper p-2 lg:static lg:border-t-0" role="tablist" aria-label="<?= te('ed.panel.templates') ?>">
+    <div class="hidden gap-1 border-b border-line bg-paper p-2 lg:flex" role="tablist" aria-label="<?= te('ed.panel.templates') ?>">
       <button type="button" role="tab" id="tab-templates" class="chip flex-1 justify-center" aria-selected="true" aria-controls="panel-templates" data-tab="templates"><?= te('ed.panel.templates') ?></button>
       <button type="button" role="tab" id="tab-custom" class="chip flex-1 justify-center" aria-selected="false" aria-controls="panel-custom" tabindex="-1" data-tab="custom"><?= te('ed.panel.custom') ?></button>
     </div>
 
-    <div id="panel-templates" role="tabpanel" aria-labelledby="tab-templates" class="min-h-0 flex-1 lg:overflow-y-auto" data-tabpanel="templates">
-      <div class="scrollbar-none flex gap-1.5 overflow-x-auto px-4 pt-4" role="group" aria-label="<?= te('tpl.filters') ?>" data-families></div>
-      <ul class="grid grid-cols-2 gap-x-3 gap-y-5 p-4 sm:grid-cols-3 lg:grid-cols-2" data-templates></ul>
+    <div id="panel-templates" role="tabpanel" aria-labelledby="tab-templates" class="relative min-h-0 flex-1 lg:overflow-y-auto" data-tabpanel="templates">
+      <div class="scrollbar-none flex gap-1.5 overflow-x-auto px-3 pt-3 sm:px-4 sm:pt-4" role="group" aria-label="<?= te('tpl.filters') ?>" data-families></div>
+      <ul class="grid grid-cols-3 gap-x-2.5 gap-y-4 p-3 sm:grid-cols-4 sm:gap-x-3 sm:gap-y-5 sm:p-4 lg:grid-cols-2" data-templates></ul>
     </div>
 
-    <div id="panel-custom" role="tabpanel" aria-labelledby="tab-custom" class="min-h-0 flex-1 space-y-7 p-5 lg:overflow-y-auto" data-tabpanel="custom" hidden>
+    <div id="panel-custom" role="tabpanel" aria-labelledby="tab-custom" class="relative min-h-0 flex-1 space-y-6 p-4 sm:space-y-7 sm:p-5 lg:overflow-y-auto" data-tabpanel="custom" hidden>
       <fieldset>
         <legend class="label text-ink-2"><?= te('ed.paper') ?></legend>
         <div class="mt-3 grid grid-cols-4 gap-2" data-papers></div>

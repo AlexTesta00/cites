@@ -128,6 +128,8 @@ return [
     'ed.panel.templates' => 'Template',
     'ed.panel.custom' => 'Personalizza',
     'ed.panel.marks' => 'Segni',
+    'ed.sheets' => 'Pannelli dell’editor',
+    'ed.done' => 'Fatto',
     'ed.text' => 'La tua frase',
     'ed.text.placeholder' => 'Scrivi o incolla una frase…',
     'ed.text.hint' => 'Invio per andare a capo, come nei versi.',

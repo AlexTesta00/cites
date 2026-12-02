@@ -13,7 +13,7 @@ function logo_mark(string $extra = ''): string
 }
 
 /**
- * @param array{page:string,title:string,description:string,canonical?:string,robots?:string,og_title?:string,og_description?:string} $o
+ * @param array{page:string,title:string,description:string,canonical?:string,robots?:string,og_title?:string,og_description?:string,viewport?:string} $o
  */
 function render_head(array $o): void
 {
@@ -28,7 +28,7 @@ function render_head(array $o): void
 <html lang="<?= $lang ?>" class="no-js">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="<?= e($o['viewport'] ?? 'width=device-width, initial-scale=1, viewport-fit=cover') ?>">
 <title><?= e($o['title']) ?></title>
 <meta name="description" content="<?= e($o['description']) ?>">
 <meta name="robots" content="<?= e($robots) ?>">

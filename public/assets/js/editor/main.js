@@ -56,6 +56,9 @@ let family = 'all';
 let lastResult = null;
 let frameSize = { w: 300, h: 375 };
 let busy = false;
+let sheet = 'text';
+let sheetOpen = true;
+let composing = false;
 
 /* ---------- Avvio ---------- */
 
@@ -90,16 +93,22 @@ async function start() {
   if (params.has('c') || params.has('t') || params.has('f')) window.history.replaceState(null, '', window.location.pathname);
 
   buildStatic();
+  observeThumbnails();
   bindEvents();
+  initMobileShell();
   syncAll();
   layoutStage();
   requestRender();
   scheduleThumbnails(60);
   if (restored) toast(t('toast.restored'), { timeout: 3200 });
 
+  // Le dimensioni seguono subito; il disegno a piena risoluzione aspetta che il ridimensionamento
+  // (per esempio la tastiera che si apre) si fermi, così il telefono non ridisegna a ogni fotogramma.
+  let resizeTimer = 0;
   new ResizeObserver(() => {
     layoutStage();
-    requestRender();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(requestRender, 80);
   }).observe(ui.wrap);
 
   if (hasGsap() && !reduceMotion) {
@@ -275,7 +284,8 @@ function syncAll() {
   const s = resolveSettings(doc);
   const setValue = (name, value) => {
     const field = input(name);
-    if (field && document.activeElement !== field) field.value = value;
+    // Solo se il valore cambia: così il cursore resta dov'è anche nel campo in cui si sta scrivendo.
+    if (field && field.value !== value) field.value = value;
   };
   setValue('text', page.text);
   setValue('author', page.author);
@@ -353,7 +363,7 @@ function layoutStage() {
   const fmt = getFormat(doc.format);
   const style = getComputedStyle(ui.wrap);
   const availW = Math.max(120, ui.wrap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
-  const availH = Math.max(160, ui.wrap.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
+  const availH = Math.max(48, ui.wrap.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
   const story = fmt.id === 'story';
   ui.device.classList.toggle('is-phone', phone);
   ui.device.classList.toggle('is-story', phone && story);
@@ -397,8 +407,6 @@ function layoutStage() {
     }
   }
   Object.assign(ui.frame.style, { width: `${frameSize.w}px`, height: `${frameSize.h}px`, marginInline: 'auto' });
-  const stage = $('.stage');
-  if (stage) document.documentElement.style.setProperty('--stage-h', `${window.innerWidth < 1024 ? stage.offsetHeight : 0}px`);
 }
 
 let renderQueued = false;
@@ -535,6 +543,12 @@ function applyStroke(index) {
 function bindPointer() {
   const canvas = ui.canvas;
   canvas.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary) return;
+    // Con la tastiera aperta, toccare l'anteprima chiude la tastiera invece di segnare parole.
+    if (composing) {
+      document.activeElement?.blur?.();
+      return;
+    }
     const index = hitTest(event);
     if (index < 0) return;
     event.preventDefault();
@@ -565,23 +579,70 @@ function bindPointer() {
 
 /* ---------- Miniature dei template ---------- */
 
+// Ogni miniatura ricorda la versione del contenuto con cui è stata disegnata: si ridisegnano
+// solo quelle vecchie, prima quelle a schermo, e mai mentre si scrive con la tastiera aperta.
 let thumbTimer = 0;
 let thumbToken = 0;
+let thumbVersion = 0;
+let thumbsWaiting = false;
+let thumbObserver = null;
+const visibleThumbs = new Set();
+
+/** Il contenuto delle miniature è cambiato: vanno ridisegnate. */
 function scheduleThumbnails(delay = 0) {
+  thumbVersion += 1;
+  queueThumbnails(delay);
+}
+
+/** Disegna le miniature non aggiornate (per esempio quelle appena comparse). */
+function queueThumbnails(delay = 0) {
   clearTimeout(thumbTimer);
   thumbTimer = setTimeout(renderThumbnails, delay);
+}
+
+function observeThumbnails() {
+  if (!('IntersectionObserver' in window)) return;
+  thumbObserver = new IntersectionObserver(
+    (entries) => {
+      let stale = false;
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          visibleThumbs.add(entry.target);
+          if (entry.target.dataset.version !== String(thumbVersion)) stale = true;
+        } else {
+          visibleThumbs.delete(entry.target);
+        }
+      }
+      if (stale) queueThumbnails(40);
+    },
+    { rootMargin: '200px 0px' },
+  );
+  $$('[data-template-card]').forEach((card) => thumbObserver.observe(card));
 }
 
 const idle = () => new Promise((resolve) => (window.requestIdleCallback ? window.requestIdleCallback(() => resolve(), { timeout: 120 }) : setTimeout(resolve, 16)));
 
 async function renderThumbnails() {
+  if (composing) {
+    thumbsWaiting = true;
+    return;
+  }
+  thumbsWaiting = false;
   const token = ++thumbToken;
+  const version = thumbVersion;
   const fmt = getFormat(doc.format);
   const page = currentPage();
-  const cards = $$('[data-template-card]').filter((card) => !card.closest('li').hidden);
+  // Solo le schede nel pannello aperto (con il pannello chiuso offsetParent è null).
+  const shown = $$('[data-template-card]').filter((card) => card.offsetParent !== null);
+  const onScreen = thumbObserver ? shown.filter((card) => visibleThumbs.has(card)) : [];
+  const queue = [...onScreen, ...shown.filter((card) => !onScreen.includes(card))].filter((card) => card.dataset.version !== String(version));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  for (const card of cards) {
-    if (token !== thumbToken) return;
+  for (const card of queue) {
+    if (token !== thumbToken || version !== thumbVersion) return;
+    if (composing) {
+      thumbsWaiting = true;
+      return;
+    }
     const canvas = card.querySelector('canvas');
     const width = canvas.parentElement.clientWidth || 150;
     const scale = (width * dpr) / fmt.w;
@@ -591,10 +652,11 @@ async function renderThumbnails() {
     } catch {
       /* caratteri di riserva */
     }
-    if (token !== thumbToken) return;
+    if (token !== thumbToken || version !== thumbVersion) return;
     canvas.width = Math.round(fmt.w * scale);
     canvas.height = Math.round(fmt.h * scale);
     renderPage(canvas.getContext('2d'), thumbDoc, 0, { scale, lang, total: 1 });
+    card.dataset.version = String(version);
     if (!card.classList.contains('is-ready')) {
       card.classList.add('is-ready');
       if (hasGsap() && !reduceMotion) window.gsap.from(canvas, { autoAlpha: 0, duration: 0.5, ease: 'power2.out' });
@@ -852,7 +914,7 @@ function bindEvents() {
       family = data.family;
       $$('[data-family-of]').forEach((item) => (item.hidden = family !== 'all' && item.dataset.familyOf !== family));
       syncAll();
-      scheduleThumbnails(0);
+      queueThumbnails(0);
     } else if (data.paper) {
       setOverride('paper', data.paper);
     } else if (data.font) {
@@ -877,6 +939,8 @@ function bindEvents() {
       doc.pages.splice(Number(data.removePage), 1);
       setActive(Math.min(active, doc.pages.length - 1));
       commit({ sync: true });
+    } else if (data.sheetTab) {
+      selectSheet(data.sheetTab);
     } else if (data.tab) {
       selectTab(data.tab);
     } else if (data.action) {
@@ -903,19 +967,23 @@ function bindEvents() {
     }
   });
 
-  const tabs = $$('[role="tab"]');
-  tabs.forEach((tab, index) => {
-    tab.addEventListener('keydown', (event) => {
-      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-      const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-      selectTab(next.dataset.tab);
-      next.focus();
+  // Frecce sinistra e destra tra le schede, sia quelle del computer sia quelle in basso sul telefono.
+  const arrows = (tabs, choose) =>
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        event.preventDefault();
+        const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+        choose(next);
+        next.focus();
+      });
     });
-  });
+  arrows($$('[data-tab]'), (tab) => selectTab(tab.dataset.tab));
+  arrows($$('[data-sheet-tab]'), (tab) => openSheet(tab.dataset.sheetTab));
 }
 
 function selectTab(name) {
-  $$('[role="tab"]').forEach((tab) => {
+  $$('[data-tab]').forEach((tab) => {
     const on = tab.dataset.tab === name;
     tab.setAttribute('aria-selected', String(on));
     tab.tabIndex = on ? 0 : -1;
@@ -925,7 +993,153 @@ function selectTab(name) {
     panel.hidden = !on;
     if (on && hasGsap() && !reduceMotion) window.gsap.from(panel.children, { y: 14, autoAlpha: 0, duration: 0.5, stagger: 0.03, ease: 'expo.out' });
   });
-  if (name === 'templates') scheduleThumbnails(0);
+  if (name === 'templates') queueThumbnails(0);
+}
+
+/* ---------- Telefono: schede in basso e tastiera ---------- */
+
+const narrowScreen = window.matchMedia('(max-width: 1023.98px)');
+const touchScreen = window.matchMedia('(hover: none) and (pointer: coarse)');
+// Telefono in orizzontale: anteprima e pannello affiancati, il pannello non si chiude (vedi app.css).
+const sideBySide = window.matchMedia('(min-width: 600px) and (max-width: 1023.98px) and (max-height: 500px)');
+const TEXT_FIELDS = 'textarea, input[type="text"], input[type="number"]';
+let baseHeight = 0;
+let baseWidth = 0;
+let keyboardSeen = false;
+let composeTimer = 0;
+let revealTimer = 0;
+
+/** Tocco su una scheda: apre il suo pannello, o lo chiude se era già aperto. */
+function selectSheet(name) {
+  if (name === sheet) sheetOpen = sideBySide.matches || !sheetOpen;
+  else {
+    sheet = name;
+    sheetOpen = true;
+  }
+  applySheet();
+}
+
+function openSheet(name) {
+  sheet = name;
+  sheetOpen = true;
+  applySheet();
+}
+
+function applySheet() {
+  editor.dataset.sheet = sheet;
+  editor.dataset.sheetOpen = String(sheetOpen);
+  $$('[data-sheet-tab]').forEach((tab) => {
+    const on = tab.dataset.sheetTab === sheet;
+    tab.setAttribute('aria-selected', String(on));
+    tab.setAttribute('aria-expanded', String(on && sheetOpen));
+    tab.tabIndex = on ? 0 : -1;
+  });
+  if (sheetOpen && sheet !== 'text') selectTab(sheet);
+}
+
+/**
+ * La pagina segue la parte di schermo davvero visibile (visualViewport): con la tastiera aperta
+ * l'editor si restringe sopra di essa invece di finirci sotto.
+ */
+function updateViewport() {
+  const viewport = window.visualViewport;
+  // Durante lo zoom con due dita la pagina resta com'è.
+  if (viewport && Math.abs(viewport.scale - 1) > 0.01) return;
+  const height = viewport ? viewport.height : window.innerHeight;
+  const width = viewport ? viewport.width : window.innerWidth;
+  const root = document.documentElement.style;
+  root.setProperty('--vv-h', `${height}px`);
+  root.setProperty('--vv-top', `${viewport ? viewport.offsetTop : 0}px`);
+  if (!composing) return;
+  if (Math.abs(width - baseWidth) > 1) {
+    // Il telefono è stato ruotato: le misure di partenza non valgono più.
+    document.activeElement?.blur?.();
+    return;
+  }
+  if (height < baseHeight * 0.82) keyboardSeen = true;
+  else if (keyboardSeen && height > baseHeight * 0.9) {
+    // Su Android il tasto indietro chiude la tastiera ma lascia il campo attivo.
+    document.activeElement?.blur?.();
+    return;
+  }
+  clearTimeout(revealTimer);
+  revealTimer = setTimeout(() => {
+    const field = document.activeElement;
+    if (composing && field?.matches?.(TEXT_FIELDS)) revealField(field);
+  }, 60);
+}
+
+/** Tiene visibile, dentro il pannello, il campo in cui si sta scrivendo (con la sua etichetta). */
+function revealField(field) {
+  const panel = field.closest('[data-panel-text], [data-panel-right]');
+  if (!panel) return;
+  const box = panel.getBoundingClientRect();
+  const rect = field.getBoundingClientRect();
+  const top = rect.top - box.top - 36;
+  const bottom = rect.bottom - box.bottom + 12;
+  if (top < 0) panel.scrollTop += top;
+  else if (bottom > 0) panel.scrollTop += Math.min(bottom, top);
+}
+
+function enterCompose(field) {
+  clearTimeout(composeTimer);
+  if (!narrowScreen.matches || !touchScreen.matches) return;
+  if (!composing) {
+    const viewport = window.visualViewport;
+    composing = true;
+    keyboardSeen = false;
+    baseHeight = viewport ? viewport.height : window.innerHeight;
+    baseWidth = viewport ? viewport.width : window.innerWidth;
+    document.documentElement.classList.add('composing');
+  }
+  requestAnimationFrame(() => revealField(field));
+}
+
+function exitCompose() {
+  clearTimeout(composeTimer);
+  if (!composing) return;
+  composing = false;
+  keyboardSeen = false;
+  document.documentElement.classList.remove('composing');
+  if (thumbsWaiting) queueThumbnails(200);
+}
+
+function initMobileShell() {
+  let frame = 0;
+  const onViewport = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      updateViewport();
+    });
+  };
+  window.visualViewport?.addEventListener('resize', onViewport);
+  window.visualViewport?.addEventListener('scroll', onViewport);
+  window.addEventListener('resize', onViewport);
+  updateViewport();
+
+  editor.addEventListener('focusin', (event) => {
+    if (event.target.matches(TEXT_FIELDS)) enterCompose(event.target);
+  });
+  editor.addEventListener('focusout', () => {
+    clearTimeout(composeTimer);
+    // Si aspetta un attimo: passando da un campo all'altro la tastiera resta aperta.
+    composeTimer = setTimeout(() => {
+      if (!document.activeElement?.matches?.(TEXT_FIELDS)) exitCompose();
+    }, 120);
+  });
+  // Mentre si scrive, toccare un pulsante del pannello non deve chiudere la tastiera.
+  editor.addEventListener('mousedown', (event) => {
+    if (composing && event.target.closest('button')) event.preventDefault();
+  });
+  narrowScreen.addEventListener?.('change', () => {
+    if (!narrowScreen.matches) exitCompose();
+  });
+  sideBySide.addEventListener?.('change', () => {
+    if (sideBySide.matches && !sheetOpen) openSheet(sheet);
+  });
+
+  applySheet();
 }
 
 function runAction(name) {
@@ -979,9 +1193,13 @@ function runAction(name) {
       doc.pages.push({ text: '', author: page.author, work: page.work, marks: null });
       setActive(doc.pages.length - 1);
       commit({ sync: true });
+      openSheet('text');
       input('text').focus();
       break;
     }
+    case 'done-typing':
+      document.activeElement?.blur?.();
+      break;
     case 'phone':
       phone = !phone;
       syncAll();

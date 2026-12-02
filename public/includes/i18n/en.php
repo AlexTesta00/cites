@@ -128,6 +128,8 @@ return [
     'ed.panel.templates' => 'Templates',
     'ed.panel.custom' => 'Customize',
     'ed.panel.marks' => 'Marks',
+    'ed.sheets' => 'Editor panels',
+    'ed.done' => 'Done',
     'ed.text' => 'Your line',
     'ed.text.placeholder' => 'Write or paste a line…',
     'ed.text.hint' => 'Press Enter to break the line, like in a poem.',
