@@ -1,5 +1,7 @@
 # A ogni push su main: controlli (ci.yml), rilascio semantico (tag + release su GitHub,
 # nessun commit automatico) e, se è uscita una nuova versione, deploy FTPS su Hostinger.
+# Il deploy ricarica sempre i due .htaccess (scripts/htaccess-ftp.sh) e alla fine controlla
+# che il sito pubblicato risponda come deve: se qualcosa non va il job fallisce.
 #
 # Secret da creare (Settings > Secrets and variables > Actions > Secrets):
 #   FTP_SERVER    host FTP di Hostinger (hPanel > Siti web > alextesta.space > File > Account FTP)
@@ -121,6 +123,17 @@ jobs:
             exit 1
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Stato dei .htaccess sul server prima del caricamento
+        if: steps.check.outputs.ready == 'true'
+        continue-on-error: true
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PORT: ${{ vars.FTP_PORT || 21 }}
+          FTP_SECURITY: ${{ vars.FTP_SECURITY || 'strict' }}
+          FTP_SERVER_DIR: ${{ vars.FTP_SERVER_DIR || './cites/' }}
+        run: bash scripts/htaccess-ftp.sh status
       - name: Carica public/ via FTPS (solo i file cambiati)
         if: steps.check.outputs.ready == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
@@ -144,12 +157,45 @@ jobs:
             storage/*.json
             storage/*.lock
             storage/*.tmp
-      - name: Controlla il sito online
+            storage/*.php
+      - name: Ricarica i .htaccess (l'azione FTP carica solo i file cambiati nel repository)
         if: steps.check.outputs.ready == 'true'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PORT: ${{ vars.FTP_PORT || 21 }}
+          FTP_SECURITY: ${{ vars.FTP_SECURITY || 'strict' }}
+          FTP_SERVER_DIR: ${{ vars.FTP_SERVER_DIR || './cites/' }}
+        run: bash scripts/htaccess-ftp.sh upload
+      - name: Controlla il sito pubblicato
+        if: steps.check.outputs.ready == 'true'
+        env:
+          SITE_URL: https://cites.alextesta.space
         run: |
-          sleep 5
-          for path in / /crea /en/ /api/counter; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "https://cites.alextesta.space$path")
-            echo "$path -> $code"
-            [ "$code" = "200" ] || exit 1
-          done
+          # Le pagine devono rispondere 200 e i file interni 403 o 404, mai 200: se /crea dà 404
+          # o un file interno si apre, il server non sta applicando il .htaccess.
+          failed=0
+          check() {
+            local code="000" attempt
+            for attempt in 1 2 3 4 5; do
+              code=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 \
+                "${SITE_URL}$1?controllo=${GITHUB_RUN_ID}-${attempt}" || true)
+              if [[ " $2 " == *" $code "* ]]; then
+                echo "$1 → $code"
+                return 0
+              fi
+              sleep 6
+            done
+            echo "::error title=Sito non a posto::$1 risponde $code (atteso: $2)"
+            failed=1
+          }
+          check / 200
+          check /crea 200
+          check /privacy 200
+          check /en/ 200
+          check /en/create 200
+          check /api/counter 200
+          check /includes/bootstrap.php "403 404"
+          check /storage/ratelimit.json "403 404"
+          exit "$failed"
