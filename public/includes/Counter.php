@@ -6,7 +6,10 @@ declare(strict_types=1);
  * Contatore anonimo delle citazioni create.
  * Nessun dato personale: si salvano solo due totali. Per frenare gli abusi
  * RateLimiter tiene per al massimo un giorno un'impronta HMAC dell'IP con una
- * chiave casuale che viene rigenerata ogni giorno.
+ * chiave che cambia ogni giorno. La chiave del giorno nasce da un segreto
+ * salvato in secret.php e non finisce mai in ratelimit.json: se la cartella
+ * restasse senza protezione (.htaccess assente), dal web si leggerebbero solo
+ * impronte inutilizzabili, perché un file PHP chiesto dal browser non mostra nulla.
  */
 
 final class CounterStore
@@ -103,10 +106,13 @@ final class RateLimiter
             $raw = stream_get_contents($handle);
             $state = $raw ? json_decode($raw, true) : null;
             $day = gmdate('Y-m-d', $now);
-            if (!is_array($state) || ($state['day'] ?? '') !== $day || !isset($state['key'])) {
-                $state = ['day' => $day, 'key' => bin2hex(random_bytes(32)), 'hits' => []];
+            // Un file del vecchio formato conteneva la chiave: si riparte da zero e la chiave sparisce.
+            if (!is_array($state) || ($state['day'] ?? '') !== $day || array_key_exists('key', $state)
+                || !is_array($state['hits'] ?? null)) {
+                $state = ['day' => $day, 'hits' => []];
             }
-            $id = substr(hash_hmac('sha256', $ip, (string) $state['key']), 0, 24);
+            $key = hash_hmac('sha256', $day, $this->secret());
+            $id = substr(hash_hmac('sha256', $ip, $key), 0, 24);
             [$count, $last] = $state['hits'][$id] ?? [0, 0];
             $allowed = $count < $this->dailyMax && ($now - (int) $last) >= $this->minInterval;
             if ($allowed) {
@@ -125,5 +131,30 @@ final class RateLimiter
             flock($handle, LOCK_UN);
             fclose($handle);
         }
+    }
+
+    /**
+     * Segreto del limitatore, creato alla prima richiesta. Si chiama solo con il
+     * blocco su ratelimit.json già preso, quindi due richieste non lo creano insieme.
+     */
+    private function secret(): string
+    {
+        $file = $this->dir . '/secret.php';
+        try {
+            $secret = is_file($file) ? (include $file) : null;
+        } catch (Throwable) {
+            $secret = null;
+        }
+        if (is_string($secret) && preg_match('/^[0-9a-f]{64}$/', $secret) === 1) {
+            return $secret;
+        }
+        $secret = bin2hex(random_bytes(32));
+        $code = "<?php\n\n// Segreto del limitatore del contatore: resta sul server, non va copiato altrove.\n"
+            . "return '" . $secret . "';\n";
+        // Se non si riesce a salvarlo il contatore funziona lo stesso, solo senza limite tra una richiesta e l'altra.
+        if (@file_put_contents($file, $code, LOCK_EX) !== false && function_exists('opcache_invalidate')) {
+            @opcache_invalidate($file, true);
+        }
+        return $secret;
     }
 }

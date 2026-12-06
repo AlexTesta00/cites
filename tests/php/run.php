@@ -40,6 +40,21 @@ $check('oltre il massimo giornaliero respinta', !$limiter->allow('203.0.113.7', 
 $check('il giorno dopo si riparte', $limiter->allow('203.0.113.7', $now + 86400));
 $state = json_decode((string) file_get_contents($dir . '/ratelimit.json'), true);
 $check('nessun IP in chiaro su disco', !str_contains((string) json_encode($state), '203.0.113.7'));
+$check('la chiave non è in ratelimit.json', is_array($state) && !array_key_exists('key', $state));
+$check('il segreto è un file PHP', str_starts_with((string) file_get_contents($dir . '/secret.php'), '<?php'));
+
+$later = $now + 86400 + 100;
+$check('accettata con il primo limitatore', $limiter->allow('198.51.100.4', $later));
+$check('il segreto resta lo stesso per un nuovo limitatore', !(new RateLimiter($dir, minInterval: 2, dailyMax: 3))->allow('198.51.100.4', $later + 1));
+
+file_put_contents($dir . '/ratelimit.json', (string) json_encode(['day' => gmdate('Y-m-d', $later), 'key' => str_repeat('a', 64), 'hits' => []]));
+$limiter->allow('192.0.2.1', $later + 10);
+$state = json_decode((string) file_get_contents($dir . '/ratelimit.json'), true);
+$check('il vecchio formato perde la chiave e riparte', is_array($state) && !array_key_exists('key', $state) && count($state['hits']) === 1);
+
+file_put_contents($dir . '/secret.php', "<?php return 'rotto'");
+$check('un segreto rovinato viene rifatto', $limiter->allow('192.0.2.1', $later + 86400));
+$check('il nuovo segreto è valido', preg_match("/return '[0-9a-f]{64}';/", (string) file_get_contents($dir . '/secret.php')) === 1);
 
 array_map('unlink', glob($dir . '/*') ?: []);
 rmdir($dir);
