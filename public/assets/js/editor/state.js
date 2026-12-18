@@ -9,7 +9,7 @@ const STORAGE_KEY = 'cites:doc:v1';
 export function createDoc({ text = '', author = '', work = '' } = {}) {
   return {
     v: 1,
-    template: 'classico',
+    template: 'polvere',
     format: 'post',
     seed: randomSeed(),
     quoteMarks: 'none',
@@ -60,7 +60,7 @@ function sanitizeMarks(marks) {
   const clean = {};
   for (const [key, value] of Object.entries(marks)) {
     const index = Number(key);
-    if (Number.isInteger(index) && index >= 0 && index < 400 && typeof value === 'string' && /^[hucd]{1,3}$/.test(value)) clean[index] = value;
+    if (Number.isInteger(index) && index >= 0 && index < 400 && typeof value === 'string' && /^[hucdbg]{1,6}$/.test(value)) clean[index] = value;
   }
   return clean;
 }

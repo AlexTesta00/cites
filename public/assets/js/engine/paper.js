@@ -104,6 +104,38 @@ export function paintGrain(ctx, rect, amount, rand, mode = 'soft-light') {
   ctx.restore();
 }
 
+/** Grana da pellicola: puntini chiari radi (rumore molto contrastato), come sul sito. */
+function filmTile() {
+  if (tiles.has('film')) return tiles.get('film');
+  const source = grainTile().getContext('2d').getImageData(0, 0, 256, 256);
+  const canvas = makeCanvas(256, 256);
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(256, 256);
+  for (let i = 0; i < source.data.length; i += 4) {
+    const n = source.data[i] / 255;
+    // Solo i granelli più chiari restano: puntini radi, il nero resta nero.
+    const v = Math.round(Math.max(0, Math.min(1, (n - 0.6) * 3.2)) * 255);
+    image.data[i] = v;
+    image.data[i + 1] = v;
+    image.data[i + 2] = v;
+    image.data[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  tiles.set('film', canvas);
+  return canvas;
+}
+
+/** Grana chiara sopra le carte scure (in modalità screen: schiarisce solo dove c'è un puntino). */
+export function paintFilm(ctx, rect, amount, rand) {
+  if (amount <= 0) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = Math.min(1, amount);
+  ctx.fillStyle = pattern(ctx, filmTile(), 1, between(rand, 0, 256), between(rand, 0, 256));
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  ctx.restore();
+}
+
 function paintFibers(ctx, rect, amount, rand, dark) {
   const count = Math.round(((rect.w * rect.h) / 6000) * amount);
   ctx.save();

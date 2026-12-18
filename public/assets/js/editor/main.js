@@ -1,6 +1,6 @@
 // Editor: testo, template, personalizzazione, segni a mano, anteprima (anche su telefono), esportazione.
 
-import { $, $$, hasGsap, initCommon, reduceMotion, toast } from '../app.js';
+import { $, $$, finePointer, hasGsap, initCommon, reduceMotion, toast } from '../app.js';
 import { formatNumber, lang, t } from '../i18n.js';
 import { recordExport } from '../counter.js';
 import { FORMATS, getFormat } from '../engine/formats.js';
@@ -17,6 +17,9 @@ import { createZip } from './zip.js';
 
 const editor = $('[data-editor]');
 const ui = {
+  stage: $('[data-stage]'),
+  stageGrid: $('[data-stage-grid]'),
+  tilt: $('[data-tilt]'),
   wrap: $('[data-preview-wrap]'),
   device: $('[data-device]'),
   frame: $('[data-preview-frame]'),
@@ -36,14 +39,23 @@ const ui = {
   pages: $('[data-pages]'),
   quotes: $('[data-quotes]'),
   quality: $('[data-quality]'),
-  safeToggle: $('[data-safe-toggle]'),
   charCount: $('[data-char-count]'),
-  downloadLabel: $('[data-download-label]'),
+  pagesCount: $('[data-pages-count]'),
+  templateSearch: $('[data-template-search]'),
+  templateEmpty: $('[data-template-empty]'),
+  swatchesGroup: $('[data-swatches-group]'),
+  swatchesLabel: $('[data-swatches-label]'),
+  calloutTemplate: $('[data-callout="template"]'),
+  calloutFormat: $('[data-callout="format"]'),
   storyBars: $('[data-story-bars]'),
   feedDots: $('[data-feed-dots]'),
 };
 const input = (name) => $(`[data-input="${name}"]`);
 const action = (name) => $$(`[data-action="${name}"]`);
+const desktop = window.matchMedia('(min-width: 1024px)');
+const CALLOUT_ROOM = 180;
+const pad = (n) => String(n).padStart(2, '0');
+const normalize = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 const undoStack = new History();
 let doc;
@@ -162,7 +174,7 @@ const el = (tag, props = {}, children = []) => {
     else if (key.startsWith('data-') || key.startsWith('aria-') || key === 'role' || key === 'type' || key === 'title' || key === 'tabindex') node.setAttribute(key, value);
     else node[key] = value;
   }
-  node.append(...children);
+  node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
   return node;
 };
 
@@ -177,6 +189,8 @@ const TOOL_ICONS = {
   h: '<path d="m9 15-5 5h6l2-2"/><path d="m15 3 6 6-9 9-6-6z"/>',
   u: '<path d="M6 4v6a6 6 0 0 0 12 0V4"/><path d="M4 21h16"/>',
   c: '<ellipse cx="12" cy="12" rx="9" ry="7"/>',
+  b: '<path d="M8 6h13l-4 12H4z"/>',
+  g: '<path d="M3 5h10M8 5v14"/><path d="M14 11h7M17.5 11v8"/>',
   erase: '<path d="m7 21-4-4 10-10 7 7-6 7z"/><path d="M22 21H7"/>',
 };
 const ALIGN_ICONS = {
@@ -186,51 +200,56 @@ const ALIGN_ICONS = {
   justify: '<path d="M4 6h16"/><path d="M4 10h16"/><path d="M4 14h16"/><path d="M4 18h16"/>',
 };
 
+const TOOLS = ['h', 'u', 'c', 'b', 'g', 'erase'];
+const COLORED_TOOLS = ['h', 'u', 'c'];
+const RING = 'transition group-aria-pressed:ring-2 group-aria-pressed:ring-blue-2 group-aria-pressed:ring-offset-2 group-aria-pressed:ring-offset-night-2';
+
 function buildStatic() {
   ui.formats.replaceChildren(
-    ...FORMATS.map((format) => {
-      const k = 16 / Math.max(format.w, format.h);
-      return el('button', { type: 'button', class: 'chip min-h-10 shrink-0 gap-2 px-3 text-[0.8125rem]', role: 'radio', 'data-format': format.id, 'aria-checked': 'false' }, [
-        el('span', { class: 'inline-block border-[1.5px] border-current', style: `width:${Math.round(format.w * k)}px;height:${Math.round(format.h * k)}px`, 'aria-hidden': 'true' }),
-        el('span', { text: format.name[lang] }),
-        el('span', { class: 'font-mono text-[0.6875rem] opacity-60', text: format.ratio }),
-      ]);
-    }),
+    ...FORMATS.map((format) =>
+      el('button', { type: 'button', class: 'tile', role: 'radio', 'data-format': format.id, 'aria-checked': 'false' }, [
+        el('span', { class: 'text-xs font-semibold', text: format.name[lang] }),
+        el('span', { class: 'text-[0.625rem] font-semibold tracking-[0.08em] opacity-70', text: format.ratio }),
+      ]),
+    ),
   );
 
   ui.tools.replaceChildren(
-    ...['h', 'u', 'c', 'erase'].map((id) =>
-      el('button', { type: 'button', class: 'chip min-h-10 gap-1.5 px-3 text-[0.8125rem]', role: 'radio', 'data-tool': id, 'aria-checked': 'false', title: t(`tool.${id}`) }, [
-        svg(TOOL_ICONS[id], 17),
-        el('span', { class: 'hidden xl:inline', text: t(`tool.${id}`) }),
-        el('span', { class: 'sr-only xl:hidden', text: t(`tool.${id}`) }),
+    ...TOOLS.map((id) =>
+      el('button', { type: 'button', class: 'tile min-h-[3.75rem] gap-1', role: 'radio', 'data-tool': id, 'aria-checked': 'false' }, [
+        svg(TOOL_ICONS[id], 18),
+        el('span', { class: 'text-[0.6875rem] font-semibold leading-tight', text: t(`tool.${id}`) }),
       ]),
     ),
   );
 
   ui.families.replaceChildren(
-    el('button', { type: 'button', class: 'chip min-h-9 shrink-0 text-[0.8125rem]', 'data-family': 'all', 'aria-pressed': 'true', text: t('family.all') }),
-    ...FAMILIES.map((item) => el('button', { type: 'button', class: 'chip min-h-9 shrink-0 text-[0.8125rem]', 'data-family': item.id, 'aria-pressed': 'false', text: item.name[lang] })),
-  );
-
-  ui.templates.replaceChildren(
-    ...TEMPLATES.map((template) =>
-      el('li', { 'data-family-of': template.family }, [
-        el('button', { type: 'button', class: 'tpl-card group block w-full text-left', 'data-template-card': template.id, 'aria-pressed': 'false', 'aria-label': t('template.use', { name: templateName(template, lang) }) }, [
-          el('span', { class: 'tpl-thumb relative block overflow-hidden rounded-md bg-paper-3 shadow-[0_1px_2px_rgba(20,18,14,0.1),0_10px_22px_-14px_rgba(20,18,14,0.45)] transition-transform duration-500 group-hover:-translate-y-1' }, [el('canvas', { 'aria-hidden': 'true' })]),
-          el('span', { class: 'mt-2 flex items-baseline justify-between gap-2' }, [
-            el('span', { class: 'text-[0.8125rem] font-medium leading-tight', text: templateName(template, lang) }),
-          ]),
-        ]),
+    el('button', { type: 'button', class: 'chip chip-sm shrink-0', 'data-family': 'all', 'aria-pressed': 'true', text: t('family.all') }),
+    ...FAMILIES.map((item) =>
+      el('button', { type: 'button', class: 'chip chip-sm shrink-0', 'data-family': item.id, 'aria-pressed': 'false' }, [
+        item.name[lang],
+        item.isNew ? el('span', { class: 'new-tag', text: t('family.new') }) : null,
       ]),
     ),
   );
 
+  ui.templates.replaceChildren(
+    ...TEMPLATES.map((template) => {
+      const name = templateName(template, lang);
+      return el('li', { 'data-family-of': template.family, 'data-name': normalize(`${name} ${template.name.it} ${template.name.en ?? ''} ${template.id}`) }, [
+        el('button', { type: 'button', class: 'tpl-card group flex w-full flex-col gap-2 text-left', 'data-template-card': template.id, 'aria-pressed': 'false', 'aria-label': t('template.use', { name }) }, [
+          el('span', { class: 'tpl-thumb relative block aspect-[4/5] overflow-hidden rounded-[3px] bg-night-3' }, [el('canvas', { 'aria-hidden': 'true' })]),
+          el('span', { class: 'tpl-name truncate text-[0.6875rem] font-semibold leading-tight', text: name }),
+        ]),
+      ]);
+    }),
+  );
+
   ui.papers.replaceChildren(
     ...PAPER_CHOICES.map((id) =>
-      el('button', { type: 'button', class: 'group flex flex-col items-center gap-1.5 text-[0.6875rem] leading-tight', 'data-paper': id, 'aria-pressed': 'false' }, [
-        el('span', { class: 'block aspect-[4/5] w-full rounded-[4px] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)] transition group-aria-pressed:ring-2 group-aria-pressed:ring-ink group-aria-pressed:ring-offset-2 group-aria-pressed:ring-offset-paper', style: `background:radial-gradient(90% 80% at 45% 40%, ${PAPERS[id].base}, ${PAPERS[id].edge})` }),
-        el('span', { text: PAPERS[id].name[lang] }),
+      el('button', { type: 'button', class: 'group flex min-w-0 flex-col items-center gap-1.5 text-[0.6875rem] font-medium leading-tight text-muted aria-pressed:text-paper', 'data-paper': id, 'aria-pressed': 'false' }, [
+        el('span', { class: `block aspect-[4/5] w-full rounded-[4px] shadow-[inset_0_0_0_1px_rgb(242_240_234/0.14)] ${RING}`, style: `background:radial-gradient(90% 80% at 45% 40%, ${PAPERS[id].base}, ${PAPERS[id].edge})` }),
+        el('span', { class: 'max-w-full truncate', text: PAPERS[id].name[lang] }),
       ]),
     ),
   );
@@ -238,40 +257,42 @@ function buildStatic() {
   ui.fonts.replaceChildren(
     ...FONT_ORDER.map((id) => {
       const font = FONTS[id];
-      return el('button', { type: 'button', class: 'chip justify-between px-3', 'data-font': id, 'aria-pressed': 'false' }, [
-        el('span', { class: 'truncate text-[1.05rem]', style: `font-family:"${font.family}";font-weight:${font.weight}`, text: fontLabel(id, lang) }),
-        el('span', { class: 'font-mono text-[0.625rem] uppercase opacity-60', text: font.kind === 'book' ? 'Aa' : font.kind === 'hand' ? '✎' : '⌨' }),
+      const glyph = font.kind === 'hand' ? '✎' : font.kind === 'type' ? '⌨' : 'Aa';
+      return el('button', { type: 'button', class: 'chip min-w-0 justify-between gap-2 px-3.5', 'data-font': id, 'aria-pressed': 'false' }, [
+        el('span', { class: 'truncate text-base', style: `font-family:"${font.family}";font-weight:${font.weight}`, text: fontLabel(id, lang) }),
+        el('span', { class: 'text-[0.6875rem] opacity-60', 'aria-hidden': 'true', text: glyph }),
       ]);
     }),
   );
 
   const swatch = (attr, id, color, name) =>
     el('button', { type: 'button', class: 'group inline-flex size-10 items-center justify-center rounded-full', [`data-${attr}`]: id, 'aria-pressed': 'false', title: name, 'aria-label': name }, [
-      el('span', { class: 'block size-7 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.15)] transition group-aria-pressed:ring-2 group-aria-pressed:ring-ink group-aria-pressed:ring-offset-2 group-aria-pressed:ring-offset-paper', style: `background:${color}` }),
+      el('span', { class: `block size-7 rounded-full shadow-[inset_0_0_0_1px_rgb(242_240_234/0.18)] ${RING}`, style: `background:${color}` }),
     ]);
   ui.inks.replaceChildren(...Object.entries(INKS).map(([id, ink]) => swatch('ink', id, ink.color, ink.name[lang])));
   ui.pens.replaceChildren(...Object.entries(PENS).map(([id, pen]) => swatch('pen', id, pen.color, pen.name[lang])));
 
   ui.aligns.replaceChildren(
-    ...['left', 'center', 'right', 'justify'].map((id) =>
-      el('button', { type: 'button', class: 'inline-flex size-10 items-center justify-center rounded-full border border-line bg-paper-2 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper', 'data-align': id, 'aria-pressed': 'false', 'aria-label': t(`align.${id}`), title: t(`align.${id}`) }, [svg(ALIGN_ICONS[id], 17)]),
-    ),
+    ...['left', 'center', 'right', 'justify'].map((id) => el('button', { type: 'button', class: 'round-chip', 'data-align': id, 'aria-pressed': 'false', 'aria-label': t(`align.${id}`), title: t(`align.${id}`) }, [svg(ALIGN_ICONS[id], 17)])),
   );
   renderSwatches();
 }
 
-/** Colori della barra dei segni: evidenziatori o penne a seconda dello strumento. */
+/** Colori dei segni: evidenziatori o penne a seconda dello strumento (il riquadro blu e la parola grande non ne hanno). */
 function renderSwatches() {
   const s = resolveSettings(doc);
-  ui.swatches.hidden = tool === 'erase';
-  if (tool === 'erase') return;
+  const colored = COLORED_TOOLS.includes(tool);
+  ui.swatchesGroup.hidden = !colored;
+  if (!colored) return;
   const list = tool === 'h' ? HIGHLIGHTERS : PENS;
   const current = tool === 'h' ? s.hl : s.pen.color;
-  ui.swatches.setAttribute('aria-label', tool === 'h' ? 'Evidenziatore' : 'Penna');
+  const label = t(tool === 'h' ? 'swatch.hl' : 'swatch.pen');
+  ui.swatchesLabel.textContent = label;
+  ui.swatches.setAttribute('aria-label', label);
   ui.swatches.replaceChildren(
     ...Object.entries(list).map(([id, item]) =>
-      el('button', { type: 'button', class: 'group inline-flex size-9 items-center justify-center rounded-full', role: 'radio', 'data-swatch': id, 'aria-checked': String(item.color === current), title: item.name[lang], 'aria-label': item.name[lang] }, [
-        el('span', { class: 'block size-6 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.15)] transition group-aria-checked:ring-2 group-aria-checked:ring-ink group-aria-checked:ring-offset-2 group-aria-checked:ring-offset-paper', style: `background:${item.color}` }),
+      el('button', { type: 'button', class: 'group inline-flex size-10 items-center justify-center rounded-full', role: 'radio', 'data-swatch': id, 'aria-checked': String(item.color === current), title: item.name[lang], 'aria-label': item.name[lang] }, [
+        el('span', { class: 'block size-7 rounded-full shadow-[inset_0_0_0_1px_rgb(242_240_234/0.18)] transition group-aria-checked:ring-2 group-aria-checked:ring-blue-2 group-aria-checked:ring-offset-2 group-aria-checked:ring-offset-night-2', style: `background:${item.color}` }),
       ]),
     ),
   );
@@ -297,7 +318,6 @@ function syncAll() {
   input('pageNumber').checked = Boolean(s.pageNumber);
   input('runningHead').checked = Boolean(s.runningHead);
   input('arrow').checked = Boolean(s.arrow);
-  input('safe').checked = showSafe;
   updateCharCount();
 
   const pressed = (selector, attr, value) => $$(selector).forEach((node) => node.setAttribute(attr, String(node.dataset[selector.match(/data-([a-z-]+)/)[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase())] === value)));
@@ -312,12 +332,19 @@ function syncAll() {
   pressed('[data-quote-mode]', 'aria-pressed', doc.quoteMarks);
   pressed('[data-scale]', 'aria-pressed', String(exportScale));
   $$('[data-family]').forEach((node) => node.setAttribute('aria-pressed', String(node.dataset.family === family)));
-  const story = doc.format === 'story';
-  ui.safeToggle.classList.toggle('hidden', !story || phone);
-  ui.safeToggle.classList.toggle('inline-flex', story && !phone);
-  action('phone').forEach((node) => node.setAttribute('aria-pressed', String(phone)));
+  const fmt = getFormat(doc.format);
+  action('safe').forEach((node) => {
+    node.hidden = doc.format !== 'story' || phone;
+    node.setAttribute('aria-pressed', String(showSafe));
+  });
+  $$('[data-view]').forEach((node) => node.setAttribute('aria-pressed', String((node.dataset.view === 'phone') === phone)));
   const many = doc.pages.length > 1;
-  ui.downloadLabel.textContent = many ? ui.downloadLabel.dataset.multi : ui.downloadLabel.dataset.single;
+  $$('[data-download-label]').forEach((label) => (label.textContent = many ? label.dataset.multi : label.dataset.single));
+  ui.indicator.replaceChildren(el('span', { class: 'page-word', text: `${t('page.word')} ` }), el('span', { class: 'text-paper', text: pad(active + 1) }), ` / ${pad(doc.pages.length)}`);
+  ui.pagesCount.textContent = many ? t('pages.many', { n: doc.pages.length }) : t('pages.one');
+  $$('.tpl-thumb').forEach((node) => (node.style.aspectRatio = `${fmt.w} / ${fmt.h}`));
+  $('[data-callout-text]', ui.calloutTemplate).textContent = templateName(getTemplate(doc.template), lang);
+  $('[data-callout-text]', ui.calloutFormat).textContent = `PNG · ${fmt.w * exportScale} × ${fmt.h * exportScale}`;
   renderSwatches();
   renderPagesList();
   updateHistoryButtons();
@@ -333,28 +360,29 @@ function updateHistoryButtons() {
 }
 
 function renderPagesList() {
-  const items = doc.pages.map((page, index) => {
-    const label = page.text.trim().split(/\s+/).slice(0, 3).join(' ') || '…';
-    const current = index === active;
-    const li = el('li', { class: 'relative' }, [
-      el('button', {
-        type: 'button',
-        class: `flex h-16 w-14 flex-col items-center justify-center rounded-md border text-[0.625rem] leading-tight ${current ? 'border-ink bg-ink text-paper' : 'border-line bg-paper-2 text-ink-2 hover:border-ink'}`,
-        'data-page-index': String(index),
-        'aria-current': current ? 'page' : 'false',
-        'aria-label': t('page.select', { n: index + 1 }),
-        title: label,
-      }, [el('span', { class: 'font-serif text-xl leading-none', text: String(index + 1) }), el('span', { class: 'mt-1 line-clamp-1 w-full px-1 text-center opacity-70', text: label })]),
-    ]);
-    if (doc.pages.length > 1 && current) {
-      li.append(el('button', { type: 'button', class: 'absolute -right-2 -top-2 inline-flex size-6 items-center justify-center rounded-full border border-line bg-paper text-ink shadow-sm', 'data-remove-page': String(index), 'aria-label': t('page.remove', { n: index + 1 }) }, [svg('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>', 12)]));
-    }
-    return li;
-  });
-  if (doc.pages.length < MAX_PAGES) {
-    items.push(el('li', {}, [el('button', { type: 'button', class: 'flex h-16 w-14 items-center justify-center rounded-md border border-dashed border-muted text-ink-2 hover:border-ink hover:text-ink', 'data-action': 'add-page', 'aria-label': t('page.add'), title: t('page.add') }, [svg('<path d="M12 5v14"/><path d="M5 12h14"/>', 18)])]));
+  // Con una sola pagina bastano il conteggio e il pulsante per aggiungerne.
+  ui.pages.hidden = doc.pages.length < 2;
+  if (ui.pages.hidden) {
+    ui.pages.replaceChildren();
+    return;
   }
-  ui.pages.replaceChildren(...items);
+  ui.pages.replaceChildren(
+    ...doc.pages.map((page, index) => {
+      const label = page.text.trim().split(/\s+/).slice(0, 3).join(' ') || '…';
+      const current = index === active;
+      return el('li', { class: 'relative' }, [
+        el('button', {
+          type: 'button',
+          class: `flex h-16 w-[3.25rem] flex-col items-center justify-center rounded-[10px] border text-[0.625rem] leading-tight transition-colors ${current ? 'border-paper bg-paper text-night' : 'border-line-3 text-soft hover:border-paper'}`,
+          'data-page-index': String(index),
+          'aria-current': current ? 'page' : 'false',
+          'aria-label': t('page.select', { n: index + 1 }),
+          title: label,
+        }, [el('span', { class: 'font-serif text-xl italic leading-none', text: String(index + 1) }), el('span', { class: 'mt-1 line-clamp-1 w-full px-1 text-center opacity-70', text: label })]),
+        current ? el('button', { type: 'button', class: 'absolute -right-2 -top-2 inline-flex size-6 items-center justify-center rounded-full border border-line-3 bg-night-2 text-paper', 'data-remove-page': String(index), 'aria-label': t('page.remove', { n: index + 1 }) }, [svg('<path d="M6 6l12 12"/><path d="M18 6 6 18"/>', 12)]) : null,
+      ]);
+    }),
+  );
 }
 
 /* ---------- Anteprima ---------- */
@@ -368,8 +396,23 @@ function layoutStage() {
   ui.device.classList.toggle('is-phone', phone);
   ui.device.classList.toggle('is-story', phone && story);
   ui.device.classList.toggle('is-feed', phone && !story);
+  // Su computer, a destra del foglio restano i richiami (template e misura), come nel design:
+  // se non c'è spazio il foglio si stringe un po' e si sposta a sinistra, ma mai sotto il 70%.
+  let reserve = 0;
+  let callouts = false;
   if (!phone) {
-    const k = Math.min(availW / fmt.w, availH / fmt.h);
+    let k = Math.min(availW / fmt.w, availH / fmt.h);
+    if (desktop.matches) {
+      if ((availW - fmt.w * k) / 2 >= CALLOUT_ROOM) callouts = true;
+      else {
+        const narrow = Math.min((availW - CALLOUT_ROOM - 24) / fmt.w, availH / fmt.h);
+        if (narrow >= k * 0.7) {
+          k = narrow;
+          reserve = CALLOUT_ROOM;
+          callouts = true;
+        }
+      }
+    }
     frameSize = { w: Math.floor(fmt.w * k), h: Math.floor(fmt.h * k) };
     Object.assign(ui.device.style, { width: `${frameSize.w}px`, height: `${frameSize.h}px` });
   } else {
@@ -407,6 +450,37 @@ function layoutStage() {
     }
   }
   Object.assign(ui.frame.style, { width: `${frameSize.w}px`, height: `${frameSize.h}px`, marginInline: 'auto' });
+
+  ui.tilt.parentElement.style.marginRight = reserve ? `${reserve}px` : '';
+
+  const left = parseFloat(style.paddingLeft) + (availW - frameSize.w - reserve) / 2;
+  const top = parseFloat(style.paddingTop) + (availH - frameSize.h) / 2;
+  const show = callouts && frameSize.h >= 260;
+  for (const [node, k] of [[ui.calloutTemplate, 0.12], [ui.calloutFormat, 0.86]]) {
+    node.classList.toggle('hidden', !show);
+    if (show) Object.assign(node.style, { left: `${Math.round(left + frameSize.w)}px`, top: `${Math.round(top + frameSize.h * k)}px` });
+  }
+}
+
+/** Il foglio segue il mouse inclinandosi appena; sopra il foglio torna dritto, così i segni cadono dove si clicca. */
+function bindTilt() {
+  if (!finePointer || reduceMotion) return;
+  const set = (rx, ry) => {
+    ui.tilt.style.setProperty('--rx', `${rx}deg`);
+    ui.tilt.style.setProperty('--ry', `${ry}deg`);
+  };
+  ui.stage.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    if (phone || ui.frame.contains(event.target)) {
+      set(0, 0);
+      return;
+    }
+    const rect = ui.stage.getBoundingClientRect();
+    const ry = ((event.clientX - rect.left) / rect.width - 0.5) * 8;
+    const rx = -((event.clientY - rect.top) / rect.height - 0.5) * 6;
+    set(rx.toFixed(2), ry.toFixed(2));
+  });
+  ui.stage.addEventListener('pointerleave', () => set(0, 0));
 }
 
 let renderQueued = false;
@@ -459,10 +533,10 @@ function drawOverlay(hoverIndex = -1) {
   const scale = lastResult.scale;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (fmt.safe && showSafe && !phone) {
-    ctx.fillStyle = 'rgba(37,99,235,0.14)';
+    ctx.fillStyle = 'rgba(46,98,255,0.16)';
     ctx.fillRect(0, 0, fmt.w, fmt.safe.top);
     ctx.fillRect(0, fmt.h - fmt.safe.bottom, fmt.w, fmt.safe.bottom);
-    ctx.strokeStyle = 'rgba(37,99,235,0.7)';
+    ctx.strokeStyle = 'rgba(111,150,255,0.85)';
     ctx.lineWidth = 2 / scale;
     ctx.setLineDash([12, 10]);
     ctx.beginPath();
@@ -482,7 +556,7 @@ function drawOverlay(hoverIndex = -1) {
         toCanvasPoint(word, lastResult.geo, word.x + word.w, word.y + word.h),
         toCanvasPoint(word, lastResult.geo, word.x, word.y + word.h),
       ];
-      ctx.strokeStyle = 'rgba(13,13,12,0.55)';
+      ctx.strokeStyle = PAPERS[resolveSettings(doc).paperId]?.dark ? 'rgba(242,240,234,0.6)' : 'rgba(11,11,12,0.55)';
       ctx.lineWidth = 2 / scale;
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
@@ -773,10 +847,10 @@ async function copyLink() {
 /** Piccolo scoppio di coriandoli di carta attorno al pulsante di download. */
 function burst() {
   if (!hasGsap() || reduceMotion) return;
-  const button = action('download')[0];
+  const button = action('download').find((node) => node.offsetParent !== null);
   if (!button) return;
   const rect = button.getBoundingClientRect();
-  const colors = ['#d4f33c', '#0d0d0c', '#d9372a', '#f4f2ed'];
+  const colors = ['#2e62ff', '#f2f0ea', '#6f96ff', '#0a47ff'];
   for (let i = 0; i < 18; i += 1) {
     const bit = el('span', { class: 'pointer-events-none fixed z-[70] block rounded-[2px]', style: `left:${rect.left + rect.width / 2}px;top:${rect.top + rect.height / 2}px;width:${6 + Math.random() * 6}px;height:${4 + Math.random() * 5}px;background:${colors[i % colors.length]}` });
     document.body.append(bit);
@@ -799,14 +873,57 @@ function flashPreview() {
   window.gsap.fromTo(ui.frame, { scale: 0.975, autoAlpha: 0.65 }, { scale: 1, autoAlpha: 1, duration: 0.55, ease: 'expo.out' });
 }
 
+/** Cambio di template: il foglio vecchio vola verso chi guarda, il nuovo arriva da dietro la griglia. */
+function flyThrough() {
+  if (!hasGsap() || reduceMotion || phone || !ui.canvas.width) {
+    flashPreview();
+    return;
+  }
+  const { gsap } = window;
+  const ghost = el('canvas', { class: 'ghost-frame', 'aria-hidden': 'true', style: `left:0;top:0;width:${frameSize.w}px;height:${frameSize.h}px` });
+  ghost.width = ui.canvas.width;
+  ghost.height = ui.canvas.height;
+  ghost.getContext('2d').drawImage(ui.canvas, 0, 0);
+  ui.tilt.append(ghost);
+  ui.stageGrid.classList.add('is-wide');
+  clearTimeout(flyThrough.timer);
+  flyThrough.timer = setTimeout(() => ui.stageGrid.classList.remove('is-wide'), 900);
+  gsap.to(ghost, { z: 360, scale: 1.1, autoAlpha: 0, duration: 0.7, ease: 'power2.in', onComplete: () => ghost.remove() });
+  gsap.fromTo(ui.device, { z: -520, scale: 0.5, autoAlpha: 0 }, { z: 0, scale: 1, autoAlpha: 1, duration: 1.1, ease: 'expo.out', delay: 0.1, overwrite: true, clearProps: 'transform,opacity,visibility' });
+}
+
 function selectTemplate(id) {
   if (id === doc.template) return;
+  flyThrough();
   undoStack.push(doc);
   doc.template = id;
   doc.overrides = {};
   doc.pages.forEach((page) => (page.marks = null));
   commit({ sync: true });
-  flashPreview();
+}
+
+/** Mostra i template della famiglia scelta il cui nome contiene il testo cercato. */
+function filterTemplates() {
+  const query = normalize(ui.templateSearch?.value ?? '');
+  let shown = 0;
+  $$('[data-family-of]').forEach((item) => {
+    const visible = (family === 'all' || item.dataset.familyOf === family) && (!query || item.dataset.name.includes(query));
+    item.hidden = !visible;
+    if (visible) shown += 1;
+  });
+  ui.templateEmpty.hidden = shown > 0;
+  queueThumbnails(0);
+}
+
+function setPhone(state) {
+  if (state === phone) return;
+  phone = state;
+  ui.tilt.style.setProperty('--rx', '0deg');
+  ui.tilt.style.setProperty('--ry', '0deg');
+  syncAll();
+  layoutStage();
+  requestRender();
+  if (hasGsap() && !reduceMotion) window.gsap.from(ui.device, { scale: 0.94, autoAlpha: 0.4, duration: 0.6, ease: 'expo.out' });
 }
 
 function inspire() {
@@ -823,12 +940,6 @@ function setActive(index) {
   syncAll();
   requestRender();
   scheduleThumbnails(150);
-  ui.indicator.textContent = t('page.of', { n: active + 1, total: doc.pages.length });
-  if (doc.pages.length > 1) {
-    ui.indicator.style.opacity = '1';
-    clearTimeout(setActive.timer);
-    setActive.timer = setTimeout(() => (ui.indicator.style.opacity = '0'), 1400);
-  }
 }
 
 function undoRedo(kind) {
@@ -841,6 +952,7 @@ function undoRedo(kind) {
 
 function bindEvents() {
   bindPointer();
+  bindTilt();
 
   input('text').addEventListener('input', (event) => {
     beginEdit();
@@ -886,10 +998,7 @@ function bindEvents() {
   for (const name of ['pageNumber', 'runningHead', 'arrow']) {
     input(name).addEventListener('change', (event) => setOverride(name, event.target.checked));
   }
-  input('safe').addEventListener('change', (event) => {
-    showSafe = event.target.checked;
-    drawOverlay();
-  });
+  ui.templateSearch?.addEventListener('input', filterTemplates);
 
   document.addEventListener('click', (event) => {
     const target = event.target.closest('button');
@@ -912,9 +1021,10 @@ function bindEvents() {
       selectTemplate(data.templateCard);
     } else if (data.family) {
       family = data.family;
-      $$('[data-family-of]').forEach((item) => (item.hidden = family !== 'all' && item.dataset.familyOf !== family));
-      syncAll();
-      queueThumbnails(0);
+      $$('[data-family]').forEach((node) => node.setAttribute('aria-pressed', String(node.dataset.family === family)));
+      filterTemplates();
+    } else if (data.view) {
+      setPhone(data.view === 'phone' ? !phone : false);
     } else if (data.paper) {
       setOverride('paper', data.paper);
     } else if (data.font) {
@@ -1200,12 +1310,10 @@ function runAction(name) {
     case 'done-typing':
       document.activeElement?.blur?.();
       break;
-    case 'phone':
-      phone = !phone;
+    case 'safe':
+      showSafe = !showSafe;
       syncAll();
-      layoutStage();
-      requestRender();
-      if (hasGsap() && !reduceMotion) window.gsap.from(ui.device, { scale: 0.94, autoAlpha: 0.4, duration: 0.6, ease: 'expo.out' });
+      drawOverlay();
       break;
     default:
       break;

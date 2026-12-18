@@ -2,6 +2,9 @@
 // e vengono scaricati solo quando servono (document.fonts.load).
 
 export const FONTS = {
+  // Lo stile di alextesta.space: Montserrat per i titoli, Bodoni Moda corsivo per gli accenti.
+  montserrat: { family: 'Montserrat', kind: 'sans', weight: 700, italic: false, scale: 1, lh: 1.08, label: 'Montserrat' },
+  bodoni: { family: 'Bodoni Moda', kind: 'book', weight: 500, italic: true, scale: 1, lh: 1.14, label: 'Bodoni' },
   garamond: { family: 'EB Garamond', kind: 'book', weight: 500, italic: true, scale: 1, lh: 1.42, label: 'Garamond' },
   cormorant: { family: 'Cormorant Garamond', kind: 'book', weight: 500, italic: true, scale: 1.14, lh: 1.3, label: 'Cormorant' },
   baskerville: { family: 'Libre Baskerville', kind: 'book', weight: 400, italic: true, bold: 700, scale: 0.84, lh: 1.55, label: 'Baskerville' },
@@ -13,7 +16,7 @@ export const FONTS = {
   typewriter: { family: 'Special Elite', kind: 'type', weight: 400, scale: 0.86, lh: 1.5, label: { it: 'Macchina', en: 'Typewriter' } },
 };
 
-export const FONT_ORDER = ['garamond', 'cormorant', 'baskerville', 'crimson', 'caveat', 'homemade', 'nothing', 'aurore', 'typewriter'];
+export const FONT_ORDER = ['montserrat', 'bodoni', 'garamond', 'cormorant', 'baskerville', 'crimson', 'caveat', 'homemade', 'nothing', 'aurore', 'typewriter'];
 
 export function getFont(id) {
   return FONTS[id] ?? FONTS.garamond;

@@ -1,5 +1,7 @@
 // Comportamenti comuni a tutte le pagine.
 
+import { sprinkleAll } from './dust.js';
+
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -29,6 +31,7 @@ export function initCommon({ smooth = true } = {}) {
       requestAnimationFrame(raf);
     }
   }
+  sprinkleAll();
   initHeader();
   initMenu();
   initAnchors();
@@ -38,43 +41,73 @@ export function initCommon({ smooth = true } = {}) {
   revealCurtain();
 }
 
+/** L'intestazione è fissa solo sui telefoni: lì prende uno sfondo e sparisce scorrendo verso il basso. */
+const headerIsFixed = (header) => Boolean(header) && getComputedStyle(header).position === 'fixed';
+
 function initHeader() {
   const header = $('[data-header]');
   if (!header) return;
   let lastY = window.scrollY;
   const update = () => {
     const y = window.scrollY;
-    const scrolled = y > 24;
-    header.classList.toggle('bg-paper/85', scrolled);
-    header.classList.toggle('backdrop-blur-md', scrolled);
-    header.classList.toggle('shadow-[0_1px_0_var(--color-line)]', scrolled);
-    const hide = y > 420 && y > lastY && !header.contains(document.activeElement) && !header.querySelector('[aria-expanded="true"]');
+    const fixed = headerIsFixed(header);
+    header.classList.toggle('is-scrolled', fixed && y > 24);
+    const hide = fixed && y > 420 && y > lastY && !header.contains(document.activeElement);
     header.style.transform = hide ? 'translateY(-100%)' : '';
     lastY = y;
   };
   window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update, { passive: true });
   update();
 }
 
+/** Menu a tutto schermo dei telefoni: si chiude con il pulsante, con Esc o scegliendo una voce. */
 function initMenu() {
   const toggle = $('[data-menu-toggle]');
   const menu = $('[data-menu]');
   if (!toggle || !menu) return;
-  const label = $('[data-menu-label]', toggle);
+  const focusables = () => $$('a[href], button:not([disabled])', menu).filter((node) => node.offsetParent !== null);
   const open = (state) => {
+    if (state === !menu.hidden) return;
+    menu.hidden = !state;
     toggle.setAttribute('aria-expanded', String(state));
-    menu.classList.toggle('hidden', !state);
-    if (label) label.textContent = state ? label.dataset.close ?? label.textContent : label.dataset.open ?? label.textContent;
+    document.documentElement.style.overflow = state ? 'hidden' : '';
+    if (state) {
+      lenis?.stop();
+      focusables()[0]?.focus();
+      if (hasGsap() && !reduceMotion) {
+        window.gsap.fromTo(menu, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.35, ease: 'power2.out' });
+        window.gsap.from($$('nav a', menu), { yPercent: 60, autoAlpha: 0, duration: 0.8, stagger: 0.05, ease: 'expo.out', delay: 0.05 });
+      }
+    } else {
+      lenis?.start();
+      toggle.focus();
+    }
   };
-  toggle.addEventListener('click', () => open(toggle.getAttribute('aria-expanded') !== 'true'));
+  toggle.addEventListener('click', () => open(true));
+  $('[data-menu-close]', menu)?.addEventListener('click', () => open(false));
   menu.addEventListener('click', (event) => {
     if (event.target.closest('a')) open(false);
   });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
       open(false);
-      toggle.focus();
+    } else if (event.key === 'Tab') {
+      // Il fuoco resta dentro il menu finché è aperto.
+      const items = focusables();
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     }
+  });
+  window.matchMedia('(min-width: 1024px)').addEventListener?.('change', (event) => {
+    if (event.matches) open(false);
   });
 }
 
@@ -87,7 +120,9 @@ function initAnchors() {
     const target = document.getElementById(decodeURIComponent(url.hash.slice(1)));
     if (!target) return;
     event.preventDefault();
-    if (lenis) lenis.scrollTo(target, { offset: -80, duration: 1.4 });
+    const header = $('[data-header]');
+    const offset = headerIsFixed(header) ? -header.offsetHeight : 0;
+    if (lenis) lenis.scrollTo(target, { offset, duration: 1.4 });
     else target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
     history.replaceState(null, '', url.hash);
     target.setAttribute('tabindex', '-1');
@@ -148,7 +183,7 @@ function initTransitions() {
     } catch {
       /* niente tendina all'arrivo */
     }
-    window.gsap.fromTo(curtain, { yPercent: 100 }, {
+    window.gsap.fromTo(curtain, { yPercent: 100, visibility: 'visible' }, {
       yPercent: 0,
       duration: 0.55,
       ease: 'expo.inOut',
@@ -159,7 +194,7 @@ function initTransitions() {
   });
   // Tornando indietro dalla cache del browser la tendina deve essere nascosta.
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted && hasGsap()) window.gsap.set(curtain, { yPercent: 100 });
+    if (event.persisted && hasGsap()) window.gsap.set(curtain, { yPercent: 100, visibility: 'hidden' });
   });
 }
 
@@ -171,9 +206,9 @@ function revealCurtain() {
     root.classList.remove('curtain-in');
     return;
   }
-  window.gsap.set(curtain, { yPercent: 0 });
+  window.gsap.set(curtain, { yPercent: 0, visibility: 'visible' });
   root.classList.remove('curtain-in');
-  window.gsap.to(curtain, { yPercent: -100, duration: 0.8, ease: 'expo.inOut', delay: 0.05 });
+  window.gsap.to(curtain, { yPercent: -100, duration: 0.8, ease: 'expo.inOut', delay: 0.05, onComplete: () => window.gsap.set(curtain, { visibility: 'hidden' }) });
 }
 
 /** Comparsa degli elementi [data-reveal] e righe dei titoli [data-split]. */
@@ -218,10 +253,10 @@ export function initReveals(root = document) {
 /* ---------- Notifiche ---------- */
 
 export function toast(message, { timeout = 4600 } = {}) {
-  const host = $('[data-toasts]') ?? document.body.appendChild(Object.assign(document.createElement('div'), { className: 'pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4' }));
+  const host = $('[data-toasts]') ?? document.body.appendChild(Object.assign(document.createElement('div'), { className: 'pointer-events-none fixed inset-x-0 bottom-6 z-[70] flex justify-center px-4' }));
   host.setAttribute('aria-live', 'polite');
   const item = document.createElement('p');
-  item.className = 'pointer-events-auto max-w-md rounded-full bg-ink px-5 py-3 text-center text-sm font-medium text-paper shadow-[0_20px_40px_-20px_rgba(0,0,0,0.6)]';
+  item.className = 'pointer-events-auto max-w-md rounded-full bg-paper px-5 py-3 text-center text-sm font-semibold text-night shadow-[0_24px_50px_-20px_rgba(0,0,0,0.9)]';
   item.textContent = message;
   host.replaceChildren(item);
   if (hasGsap() && !reduceMotion) window.gsap.from(item, { y: 24, autoAlpha: 0, duration: 0.6, ease: 'expo.out' });

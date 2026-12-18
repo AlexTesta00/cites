@@ -7,6 +7,7 @@ export const HIGHLIGHTERS = {
   blue: { color: '#93D4FF', name: { it: 'Azzurro', en: 'Blue' } },
   orange: { color: '#FFB65C', name: { it: 'Arancio', en: 'Orange' } },
   green: { color: '#A7E6A1', name: { it: 'Verde', en: 'Green' } },
+  electric: { color: '#2E62FF', name: { it: 'Blu elettrico', en: 'Electric blue' } },
 };
 
 export const PENS = {
@@ -16,6 +17,7 @@ export const PENS = {
   pencil: { color: '#5E5B57', name: { it: 'Matita', en: 'Pencil' }, pencil: true },
   brown: { color: '#6B4A2A', name: { it: 'Seppia', en: 'Sepia' } },
   lime: { color: '#DCEF3F', name: { it: 'Lime', en: 'Lime' } },
+  electric: { color: '#2E62FF', name: { it: 'Blu elettrico', en: 'Electric blue' } },
 };
 
 export const INKS = {
@@ -24,14 +26,17 @@ export const INKS = {
   blue: { color: '#22357A', name: { it: 'Blu', en: 'Blue' } },
   graphite: { color: '#3A3836', name: { it: 'Grafite', en: 'Graphite' } },
   brown: { color: '#4A2E14', name: { it: 'Bruno', en: 'Brown' } },
-  white: { color: '#F2EEE6', name: { it: 'Bianco', en: 'White' } },
+  white: { color: '#F2F0EA', name: { it: 'Bianco', en: 'White' } },
 };
 
 /*
  * Carte: base al centro, edge ai bordi; grain = grana, fiber = fibre, mottle = macchie morbide,
- * ghost = testo della pagina dietro che traspare, specks = puntini (carta riciclata), foxing = macchie del tempo.
+ * ghost = testo della pagina dietro che traspare, specks = puntini (carta riciclata), foxing = macchie del tempo,
+ * film = grana chiara da pellicola sopra a tutto (solo sulle carte scure dei template Notte e Studio).
  */
 export const PAPERS = {
+  notte: { base: '#0B0B0C', edge: '#0B0B0C', grain: 0, fiber: 0, mottle: 0, ghost: 0, dark: true, film: 0.26, name: { it: 'Notte', en: 'Night' } },
+  giorno: { base: '#F2F0EA', edge: '#EAE7DF', grain: 0.03, fiber: 0, mottle: 0.012, ghost: 0, name: { it: 'Giorno', en: 'Day' } },
   gray: { base: '#E8E4DB', edge: '#D2CDC1', grain: 0.11, fiber: 0.35, mottle: 0.05, ghost: 0.075, name: { it: 'Grigia', en: 'Gray' } },
   ivory: { base: '#F3EDE0', edge: '#E1D7C3', grain: 0.09, fiber: 0.3, mottle: 0.045, ghost: 0.06, name: { it: 'Avorio', en: 'Ivory' } },
   white: { base: '#F9F7F2', edge: '#ECE8DF', grain: 0.07, fiber: 0.25, mottle: 0.03, ghost: 0.05, name: { it: 'Bianca', en: 'White' } },
@@ -53,7 +58,7 @@ export const PAPERS = {
 };
 
 /** Carte proposte nel pannello "Personalizza". */
-export const PAPER_CHOICES = ['gray', 'ivory', 'white', 'thin', 'aged', 'kraft', 'parchment', 'black', 'cotton', 'blue', 'cream', 'rose'];
+export const PAPER_CHOICES = ['notte', 'giorno', 'gray', 'ivory', 'white', 'thin', 'aged', 'kraft', 'parchment', 'black', 'cotton', 'blue', 'cream', 'rose'];
 
 export const DESKS = {
   kraft: { base: '#C8A97E', edge: '#A88A60', grain: 0.17, fiber: 0.9, mottle: 0.07, specks: 1 },

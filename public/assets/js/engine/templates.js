@@ -2,6 +2,8 @@
 // impaginazione, segni, dettagli) che l'utente può poi cambiare in "Personalizza".
 
 export const FAMILIES = [
+  { id: 'notte', name: { it: 'Notte', en: 'Night' }, isNew: true },
+  { id: 'studio', name: { it: 'Studio', en: 'Studio' }, isNew: true },
   { id: 'book', name: { it: 'Pagine di libro', en: 'Book pages' } },
   { id: 'special', name: { it: 'Carte speciali', en: 'Special papers' } },
   { id: 'notebook', name: { it: 'Quaderni', en: 'Notebooks' } },
@@ -39,11 +41,44 @@ const DEFAULTS = {
   ghost: null,
   decor: [],
   sample: 0,
+  // Template Notte e Studio (misure in em = 1/24 del lato di riferimento, vedi night.js)
+  box: null, // riquadro del testo [x, y, larghezza, altezza] in frazioni del foglio
+  em: null, // corpo massimo del testo in em
+  tracking: 0, // spaziatura tra le lettere in em (solo con il carattere del template)
+  dot: false, // punto finale blu
+  boxStyle: 'box', // segno "b": 'box' riquadro blu inclinato, 'blue' parola blu senza riquadro
+  labelDot: false, // pallino blu davanti all'etichetta dell'autore
+  labelWork: 'inline', // opera nell'etichetta ('inline') o sotto, in Bodoni corsivo ('below')
+  labelColor: null,
+  labelTop: false, // etichetta sopra la citazione
+  labelGap: 1.1, // distanza tra citazione ed etichetta, in em
+  haze: null, // alone di luce sullo sfondo { x, y, color, stop }
+  dust: 0, // granelli di polvere (su un 4:5; si scala con l'area)
+  dustTop: 1, // frazione dell'altezza in cui cade la polvere
 };
 
 const T = (id, family, name, options) => ({ ...DEFAULTS, ...options, id, family, name, decor: options.decor ?? [] });
 
+// Base comune dei template nello stile di alextesta.space: carta nera, niente luce fotografica né piega.
+const NIGHT = { paper: 'notte', ink: 'white', light: 'none', gutter: false, ghost: 0, hl: 'electric', pen: 'electric' };
+
 export const TEMPLATES = [
+  // Notte
+  T('polvere', 'notte', { it: 'Polvere', en: 'Dust' }, { ...NIGHT, font: 'bodoni', italic: true, weight: 500, tracking: -0.01, box: [0.096, 0.12, 0.808, 0.76], em: 2.1, lineHeight: 1.12, author: 'label', labelDot: true, labelWork: 'below', labelGap: 1.4, haze: { x: 0.5, y: 0.42, color: '#17171A', stop: 0.68 }, dust: 64, sample: 1 }),
+  T('orizzonte', 'notte', { it: 'Orizzonte', en: 'Horizon' }, { ...NIGHT, font: 'montserrat', weight: 700, tracking: -0.025, box: [0.092, 0.06, 0.816, 0.52], em: 1.55, lineHeight: 1.12, author: 'label', labelGap: 1.2, decor: ['horizon'], dust: 44, dustTop: 0.6, sample: 12 }),
+  T('sfera', 'notte', { it: 'Sfera', en: 'Sphere' }, { ...NIGHT, font: 'montserrat', weight: 300, tracking: -0.035, align: 'left', valign: 'bottom', box: [0.083, 0.4, 0.834, 0.527], em: 2.6, lineHeight: 1.02, author: 'bodoni', haze: { x: 0.82, y: 0.08, color: '#151518', stop: 0.62 }, decor: ['sphere'], dust: 26, sample: 2 }),
+  T('fantasma', 'notte', { it: 'Fantasma', en: 'Ghost letters' }, { ...NIGHT, font: 'montserrat', weight: 800, tracking: -0.035, align: 'left', valign: 'top', box: [0.083, 0.073, 0.834, 0.62], em: 1.85, lineHeight: 1.02, dot: true, marks: 'key-g', author: 'label', labelTop: true, dust: 20, sample: 3 }),
+  T('fumo', 'notte', { it: 'Fumo', en: 'Smoke' }, { ...NIGHT, font: 'bodoni', italic: true, weight: 500, align: 'left', valign: 'bottom', box: [0.083, 0.4, 0.667, 0.527], em: 1.95, lineHeight: 1.12, author: 'label', decor: ['smoke'], dust: 22, sample: 13 }),
+  T('vetro', 'notte', { it: 'Vetro', en: 'Glass' }, { ...NIGHT, font: 'montserrat', weight: 600, tracking: -0.02, align: 'left', em: 1.45, lineHeight: 1.16, author: 'glass', decor: ['glass'], dust: 16, sample: 17 }),
+
+  // Studio
+  T('impulso', 'studio', { it: 'Impulso', en: 'Pulse' }, { ...NIGHT, font: 'montserrat', weight: 800, tracking: -0.035, align: 'left', valign: 'bottom', box: [0.1175, 0.35, 0.8025, 0.57], em: 2.2, lineHeight: 0.98, dot: true, author: 'label', decor: ['rules', 'pulse', 'pagelabel'], dust: 12, sample: 0 }),
+  T('evidenza', 'studio', { it: 'Evidenza', en: 'Blue highlight' }, { ...NIGHT, font: 'montserrat', weight: 800, tracking: -0.03, align: 'left', box: [0.083, 0.1, 0.834, 0.8], em: 2.05, lineHeight: 1.1, dot: true, marks: 'key-b', author: 'label', labelGap: 1.5, dust: 24, sample: 4 }),
+  T('numero', 'studio', { it: 'Numero', en: 'Number' }, { ...NIGHT, font: 'montserrat', weight: 300, tracking: -0.01, align: 'left', valign: 'top', box: [0.083, 0.4, 0.834, 0.45], em: 1.35, lineHeight: 1.3, author: 'label', decor: ['bignumber', 'counter'], dust: 14, sample: 16 }),
+  T('richiami', 'studio', { it: 'Richiami', en: 'Callouts' }, { ...NIGHT, font: 'bodoni', italic: true, weight: 500, box: [0.108, 0.2, 0.784, 0.6], em: 2, lineHeight: 1.14, author: 'callouts', dust: 20, sample: 14 }),
+  T('matrice', 'studio', { it: 'Matrice', en: 'Dot matrix' }, { ...NIGHT, font: 'montserrat', weight: 600, tracking: -0.02, align: 'left', valign: 'bottom', box: [0.083, 0.45, 0.834, 0.477], em: 1.6, lineHeight: 1.16, author: 'label', labelColor: '#6F96FF', decor: ['matrix'], dust: 10, sample: 18 }),
+  T('giorno', 'studio', { it: 'Giorno', en: 'Day' }, { ...NIGHT, paper: 'giorno', ink: 'black', font: 'montserrat', weight: 800, tracking: -0.035, align: 'left', valign: 'bottom', box: [0.1175, 0.35, 0.8025, 0.57], em: 1.75, lineHeight: 1.04, dot: true, marks: 'key-b', boxStyle: 'blue', author: 'label', decor: ['rules', 'pagelabel'], sample: 8 }),
+
   // Pagine di libro
   T('classico', 'book', { it: 'Classico', en: 'Classic' }, { paper: 'gray', marks: 'all', hl: 'lime', pageNumber: true, sample: 0 }),
   T('giallo', 'book', { it: 'Evidenziatore giallo', en: 'Yellow marker' }, { paper: 'white', marks: 'all+u', hl: 'yellow', pen: 'red', sample: 1 }),
@@ -99,6 +134,11 @@ export const TEMPLATE_BY_ID = Object.fromEntries(TEMPLATES.map((template) => [te
 
 export function getTemplate(id) {
   return TEMPLATE_BY_ID[id] ?? TEMPLATE_BY_ID.classico;
+}
+
+/** Template nello stile del sito (Notte e Studio): usano night.js per sfondo, etichette e segni. */
+export function isNight(template) {
+  return template.family === 'notte' || template.family === 'studio';
 }
 
 export function templateName(template, lang) {

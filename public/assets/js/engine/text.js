@@ -84,7 +84,7 @@ export function punctuationSpan(word) {
  * Parole più significative: le più lunghe tra quelle non vuote, preferendo la fine della frase
  * (dove di solito sta la "battuta").
  */
-export function keyWordIndices(tokens, count = 1) {
+export function keyWordIndices(tokens, count = 1, { length = 0.6, position: late = 6 } = {}) {
   const n = tokens.length;
   if (!n) return [];
   const scored = tokens
@@ -92,7 +92,7 @@ export function keyWordIndices(tokens, count = 1) {
       const word = normalizedWord(token.text);
       if (!word || STOPWORDS.has(word)) return { i, score: -1 };
       const position = n > 1 ? i / (n - 1) : 1;
-      return { i, score: word.length * 0.6 + position * 6 };
+      return { i, score: word.length * length + position * late };
     })
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score);
@@ -101,7 +101,7 @@ export function keyWordIndices(tokens, count = 1) {
   return picked.sort((a, b) => a - b);
 }
 
-/** Segni automatici di un template. Restituisce { indice: 'h' | 'u' | 'c' | 'd' | 'hu' }. */
+/** Segni automatici di un template. Restituisce { indice: 'h' | 'u' | 'c' | 'd' | 'b' | 'g' | 'hu' }: b = riquadro blu, g = parola fantasma. */
 export function autoMarks(tokens, strategy) {
   const marks = {};
   if (!tokens.length || !strategy || strategy === 'none') return marks;
@@ -127,6 +127,14 @@ export function autoMarks(tokens, strategy) {
       break;
     case 'key-d':
       keys.forEach((i) => (marks[i] = 'd'));
+      break;
+    case 'key-b':
+      // Riquadro blu: la parola più lunga e piena, non per forza l'ultima.
+      marks[keyWordIndices(tokens, 1, { length: 1, position: 2 })[0]] = 'b';
+      break;
+    case 'key-g':
+      // Parola fantasma: la parola chiave della frase, scritta in grande dietro al testo.
+      marks[keys[keys.length - 1]] = 'g';
       break;
     case 'tail-h': {
       // Evidenzia l'ultima parte della frase, dalla parola chiave alla fine.

@@ -4,7 +4,7 @@
 import { getFormat } from './formats.js';
 import { FONTS, getFont, fontString, loadFonts } from './fonts.js';
 import { DESKS, HIGHLIGHTERS, INKS, PAPERS, PENS, luminance, rgba } from './palette.js';
-import { paintGhost, paintGrain, paintGutter, paintLighting, paintShadow, paintSurface } from './paper.js';
+import { paintFilm, paintGhost, paintGrain, paintGutter, paintLighting, paintShadow, paintSurface } from './paper.js';
 import { drawArrow, drawCircle, drawDoubleUnderline, drawHighlight, drawMarginLine, drawUnderline } from './marks.js';
 import {
   decklePath, drawBookmarkHole, drawChapterHeading, drawCoffeeRing, drawDogEar, drawDots, drawFolds, drawGrid,
@@ -14,7 +14,11 @@ import {
 import { autoMarks, displayWords, punctuationSpan, smarten, tokenize } from './text.js';
 import { REF_SIZE, fitText, placeLines } from './layout.js';
 import { between, seeded, wobble } from './random.js';
-import { getTemplate } from './templates.js';
+import { getTemplate, isNight } from './templates.js';
+import {
+  NIGHT_AUTHORS, adjustNightBox, bottomRowTop, boxScale, boxWordWidth, clearBottomRow, drawBoxWord, drawGhostWord, drawNightAuthor,
+  drawNightDetails, emOf, fillInk, measurer, nightAuthorHeight, nightLabel, paintNight, setSpacing,
+} from './night.js';
 
 const DEG = Math.PI / 180;
 
@@ -27,6 +31,8 @@ export function resolveSettings(doc) {
   const paper = PAPERS[paperId];
   const fontId = FONTS[o.font] ? o.font : template.font;
   const font = getFont(fontId);
+  const ownFont = fontId === template.font;
+  const templateFont = getFont(template.font);
   const paperLum = luminance(paper.base);
   let ink = (INKS[o.ink] ?? INKS[template.ink] ?? INKS.black).color;
   if (paperLum < 0.2 && luminance(ink) < 0.35) ink = INKS.white.color;
@@ -39,7 +45,9 @@ export function resolveSettings(doc) {
     fontId,
     font,
     italic: template.italic && font.italic,
-    weight: template.weight && font.kind === 'book' ? template.weight : font.weight,
+    // Il peso del template vale per il suo carattere (o per un altro carattere da libro, come prima).
+    weight: template.weight && (ownFont || (font.kind === 'book' && templateFont.kind === 'book')) ? template.weight : font.weight,
+    tracking: ownFont ? template.tracking ?? 0 : 0,
     upper: template.upper,
     ink,
     hl: (HIGHLIGHTERS[o.hl] ?? HIGHLIGHTERS[template.hl]).color,
@@ -67,7 +75,14 @@ export function fontsFor(doc) {
   if (t.author === 'typed' || t.decor.includes('libcard') || t.decor.includes('postcard')) list.push([FONTS.typewriter, {}]);
   if (t.layout === 'chapter' || t.decor.includes('stamp')) list.push([FONTS.cormorant, {}], [FONTS.cormorant, { italic: true }]);
   if (t.author === 'sign') list.push([s.font.kind === 'hand' ? s.font : FONTS.homemade, {}]);
+  const night = isNight(t);
+  if (night || usesMark(doc, 'g')) list.push([FONTS.montserrat, { weight: 600 }], [FONTS.montserrat, { weight: 800 }]);
+  if (night || usesMark(doc, 'b')) list.push([FONTS.bodoni, { italic: true, weight: 500 }]);
   return list;
+}
+
+function usesMark(doc, flag) {
+  return (doc.pages ?? []).some((page) => page.marks && Object.values(page.marks).some((value) => String(value).includes(flag)));
 }
 
 export async function prepareFonts(doc) {
@@ -172,6 +187,7 @@ function contentBox(s, fmt, geo) {
   let top = H * 0.11;
   let bottom = H * 0.11;
   const fullPage = t.surface !== 'object';
+  if (fullPage && t.box) return templateBox(t, fmt, W, H);
   if (fullPage && fmt.safe) {
     side = W * 0.11;
     top = fmt.safe.top + H * 0.035;
@@ -229,13 +245,31 @@ function contentBox(s, fmt, geo) {
   return box;
 }
 
+/** Riquadro scelto dal template (frazioni del foglio), dentro le zone sicure delle storie e non troppo largo in orizzontale. */
+function templateBox(t, fmt, W, H) {
+  const [bx, by, bw, bh] = t.box;
+  let x = W * bx;
+  let w = W * bw;
+  let y = H * by;
+  let bottom = H * (by + bh);
+  if (fmt.safe) {
+    y = Math.max(y, fmt.safe.top + H * 0.02);
+    bottom = Math.min(bottom, H - fmt.safe.bottom - H * 0.025);
+  }
+  if (W > H * 1.3 && w > H * 1.3) {
+    if (t.align === 'center') x += (w - H * 1.3) / 2;
+    w = H * 1.3;
+  }
+  return { x, y, w, h: Math.max(H * 0.2, bottom - y) };
+}
+
 /* ---------- Sfondo (memorizzato: cambia solo con template, carta, formato e seme) ---------- */
 
 // Due cache: anteprime grandi (poche) e miniature dei template (molte, piccole).
 const largeCache = new Map();
 const smallCache = new Map();
 
-function paintBackground(ctx, s, fmt, geo, rand, lang) {
+function paintBackground(ctx, s, fmt, geo, rand, lang, seed, pageIndex) {
   const t = s.template;
   const W = fmt.w;
   const H = fmt.h;
@@ -280,6 +314,10 @@ function paintBackground(ctx, s, fmt, geo, rand, lang) {
     return;
   }
   paintSurface(ctx, full, s.paper, rand);
+  if (isNight(t)) {
+    paintNight(ctx, s, fmt, seed, pageIndex);
+    return;
+  }
   const ghost = t.ghost ?? s.paper.ghost;
   if (t.surface === 'spread') {
     if (W >= H) {
@@ -311,7 +349,7 @@ function cachedBackground(s, fmt, geo, seed, pageIndex, scale, lang) {
   canvas.height = Math.round(fmt.h * scale);
   const ctx = canvas.getContext('2d');
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  paintBackground(ctx, s, fmt, geo, seeded(seed, s.template.id, 'background', pageIndex), lang);
+  paintBackground(ctx, s, fmt, geo, seeded(seed, s.template.id, 'background', pageIndex), lang, seed, pageIndex);
   backgroundCache.set(key, canvas);
   while (backgroundCache.size > limit) backgroundCache.delete(backgroundCache.keys().next().value);
   return canvas;
@@ -330,15 +368,6 @@ function authorSizeFor(style, size, W) {
   if (style === 'caps') return Math.min(Math.max(size * 0.3, W * 0.019), W * 0.027);
   if (style === 'note' || style === 'hand' || style === 'sign') return Math.min(Math.max(size * 0.55, W * 0.032), W * 0.05);
   return Math.min(Math.max(size * 0.46, W * 0.024), W * 0.04);
-}
-
-function measureWith(ctx, font) {
-  ctx.font = font;
-  const cache = new Map();
-  return (text) => {
-    if (!cache.has(text)) cache.set(text, ctx.measureText(text).width);
-    return cache.get(text);
-  };
 }
 
 /**
@@ -360,6 +389,7 @@ export function renderPage(ctx, doc, pageIndex, { scale, lang = 'it', total = 1 
   const geo = objectGeometry(t, W, H, seeded(seed, t.id, 'geometry', pageIndex));
 
   ctx.save();
+  setSpacing(ctx, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.drawImage(cachedBackground(s, fmt, geo, seed, pageIndex, scale, lang), 0, 0);
@@ -373,13 +403,15 @@ export function renderPage(ctx, doc, pageIndex, { scale, lang = 'it', total = 1 
   ctx.restore();
 
   paintLighting(ctx, W, H, s.light, seeded(seed, t.id, 'light'));
-  paintGrain(ctx, { x: 0, y: 0, w: W, h: H }, s.dark ? 0.12 : 0.22, seeded(seed, 'post', pageIndex));
+  // Grana sopra a tutto: lega l'inchiostro alla carta (sulle carte Notte è una grana chiara da pellicola).
+  if (s.paper.film) paintFilm(ctx, { x: 0, y: 0, w: W, h: H }, s.paper.film, seeded(seed, 'post', pageIndex));
+  else paintGrain(ctx, { x: 0, y: 0, w: W, h: H }, s.dark ? 0.12 : 0.22, seeded(seed, 'post', pageIndex));
   ctx.restore();
 
   return { width: W, height: H, scale, geo, words };
 }
 
-function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, lang }) {
+function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, total, doc, lang }) {
   const t = s.template;
   const font = s.font;
   const text = smarten(page.text ?? '');
@@ -392,10 +424,15 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
   const W = sheet.w;
   const H = sheet.h;
   const dark = s.dark;
+  const em = emOf(W, H);
+  const nightAuthor = NIGHT_AUTHORS.has(authorStyle);
+  let box = nightAuthor ? adjustNightBox(contentArea, t, showAuthor ? parts : null, em, sheet, fmt) : contentArea;
+  if (isNight(t) && hasBottomRow(s, doc, total)) box = clearBottomRow(box, sheet, fmt, em, t.decor.includes('counter'));
 
-  // Misure a corpo di riferimento.
+  // Misure a corpo di riferimento (con la spaziatura tra le lettere del template, se c'è).
   const refFont = fontString(font, REF_SIZE, { italic: s.italic, weight: s.weight });
-  const measure = measureWith(ctx, refFont);
+  const measure = measurer(ctx, refFont, REF_SIZE * s.tracking);
+  const measureBig = measurer(ctx, fontString(FONTS.bodoni, REF_SIZE * boxScale(t.boxStyle), { italic: true, weight: 500 }));
   const space = measure(' ') * (font.kind === 'hand' ? 1.15 : 1);
 
   let dropLetter = '';
@@ -414,12 +451,17 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
     }
   }
 
-  const paragraphs = rawLines.map((line) => line.map((token) => ({ index: token.index, text: display[token.index], w: measure(display[token.index]) })));
+  // Le parole col riquadro blu sono più larghe: Bodoni ingrandito più il margine del riquadro.
+  const widthOf = (index) => ((marks[index] ?? '').includes('b') ? boxWordWidth(display[index], measure, measureBig, t.boxStyle, REF_SIZE) : measure(display[index]));
+  const paragraphs = rawLines.map((line) => line.map((token) => ({ index: token.index, text: display[token.index], w: widthOf(token.index) })));
   const lineHeight = t.lineHeight ?? (t.layout === 'big' ? 1.02 : t.layout === 'word' ? 1.15 : font.lh);
   const layoutMode = t.layout === 'poem' ? 'poem' : t.layout === 'chapter' ? 'greedy' : 'balanced';
   const unit = Math.min(box.w, W);
   let maxSize;
-  switch (t.layout) {
+  if (t.em) {
+    // Template Notte e Studio: corpo in em, più grande per le frasi brevissime.
+    maxSize = Math.min(t.em * em * (tokens.length <= 3 ? 1.2 : 1), box.h * 0.3);
+  } else switch (t.layout) {
     case 'word':
       maxSize = unit * 0.2;
       break;
@@ -443,7 +485,11 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
   maxSize *= font.scale * s.sizeFactor;
   const minSize = Math.min(maxSize, W * 0.02);
   const authorGap = (size) => size * (t.layout === 'big' ? 0.55 : 0.8);
-  const extraHeight = (size) => (showAuthor && authorStyle !== 'note' ? authorGap(size) + authorSizeFor(authorStyle, size, W) * 1.25 : 0);
+  const extraHeight = (size) => {
+    if (!showAuthor) return 0;
+    if (nightAuthor) return nightAuthorHeight(t, parts, em);
+    return authorStyle !== 'note' ? authorGap(size) + authorSizeFor(authorStyle, size, W) * 1.25 : 0;
+  };
 
   const layout = fitText({ paragraphs, space, box, lineHeight, minSize, maxSize, mode: layoutMode, extraHeight, drop });
   const size = layout.size;
@@ -486,6 +532,10 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
   if (t.decor.includes('folds')) drawFolds(ctx, rule, rand);
   if (t.decor.includes('postcard')) drawPostcardBack(ctx, rule, rand, { lang });
 
+  // Parola fantasma (dietro a tutto il testo).
+  const ghost = tokens.find((token) => (marks[token.index] ?? '').includes('g'));
+  if (ghost) drawGhostWord(ctx, display[ghost.index], { W, H, em, dark, fmt });
+
   const hand = font.kind === 'hand';
   const typed = font.kind === 'type';
   const pen = s.pen;
@@ -514,6 +564,9 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
   ctx.fillStyle = s.ink;
   ctx.textBaseline = 'alphabetic';
   ctx.globalCompositeOperation = dark ? 'source-over' : 'multiply';
+  setSpacing(ctx, size * s.tracking);
+  const mainFont = ctx.font;
+  const lastIndex = tokens.length - 1;
   const letterpress = t.decor.includes('letterpress');
   layout.lines.forEach((line, lineIndex) => {
     const slope = hand ? between(rand, -0.012, 0.012) : 0;
@@ -524,7 +577,10 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
       ctx.save();
       ctx.translate(word.x + dx, line.y + dy);
       if (angle) ctx.rotate(angle);
-      if (typed) {
+      const blueDot = t.dot && word.index === lastIndex;
+      if ((marks[word.index] ?? '').includes('b')) {
+        drawBoxWord(ctx, word.text, size, { style: t.boxStyle, mainFont, spacing: size * s.tracking, blueDot });
+      } else if (typed) {
         drawTyped(ctx, word.text, size, s.ink, rand);
       } else {
         if (letterpress) {
@@ -534,7 +590,7 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
           ctx.fillText(word.text, 0, size * 0.025);
           ctx.restore();
         }
-        ctx.fillText(word.text, 0, 0);
+        fillInk(ctx, word.text, 0, 0, blueDot);
       }
       ctx.restore();
     });
@@ -560,6 +616,7 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
         const lead = punctuationSpan(first.text).lead;
         const trail = punctuationSpan(last.text).trail;
         ctx.font = fontString(font, size, { italic: s.italic, weight: s.weight });
+        setSpacing(ctx, size * s.tracking);
         const x1 = first.x + (lead ? ctx.measureText(first.text.slice(0, lead)).width : 0);
         const x2 = last.x + last.w - (trail ? ctx.measureText(last.text.slice(last.text.length - trail)).width : 0);
         const y = line.y + Math.max(descent * 0.45, size * 0.12);
@@ -585,10 +642,13 @@ function drawText(ctx, s, page, sheet, box, rand, { fmt, pageIndex, total, doc, 
     drawMarginLine(ctx, block.left - size * 0.55, block.top + size * 0.15, block.bottom - size * 0.1, size, PENS.pencil.color, rand, { pencil: true, dark });
   }
 
-  // Autore.
-  if (showAuthor) drawAuthor(ctx, s, parts, { size, block, box, sheet, align, rand, gap: authorGap(size) });
+  setSpacing(ctx, 0);
 
-  drawDetails(ctx, s, { sheet, box, block, size, fmt, pageIndex, total, doc, lang, rand, parts });
+  // Autore.
+  if (showAuthor && nightAuthor) drawNightAuthor(ctx, s, parts, { block, box, sheet, em, align, fmt, lang });
+  else if (showAuthor) drawAuthor(ctx, s, parts, { size, block, box, sheet, align, rand, gap: authorGap(size) });
+
+  drawDetails(ctx, s, { sheet, box, block, size, fmt, pageIndex, total, doc, lang, rand, parts, em });
 
   return placedWords.map((word) => ({
     index: word.index,
@@ -692,8 +752,12 @@ function fillSpacedMeasure(ctx, text, spacing) {
   return chars.reduce((sum, char) => sum + ctx.measureText(char).width, 0) + spacing * Math.max(0, chars.length - 1);
 }
 
-function drawDetails(ctx, s, { sheet, box, block, size, fmt, pageIndex, total, doc, lang, rand, parts }) {
+function drawDetails(ctx, s, { sheet, box, block, size, fmt, pageIndex, total, doc, lang, rand, parts, em }) {
   const t = s.template;
+  if (isNight(t)) {
+    drawNightExtras(ctx, s, { sheet, fmt, pageIndex, total, doc, rand, parts, em });
+    return;
+  }
   const W = sheet.w;
   const H = sheet.h;
   const fullPage = t.surface !== 'object';
@@ -786,6 +850,40 @@ function drawDetails(ctx, s, { sheet, box, block, size, fmt, pageIndex, total, d
     const r = Math.min(W, H) * 0.045;
     drawBookmarkHole(ctx, W / 2, H > W ? H * 0.065 : H * 0.18, r, '#d8d3c8');
   }
+}
+
+/** C'è qualcosa nella riga in basso (firma, numero di pagina, freccia)? Uguale su tutte le pagine. */
+function hasBottomRow(s, doc, total) {
+  return Boolean((doc.handle ?? '').trim()) || (s.pageNumber && !s.template.decor.includes('counter')) || (s.arrow && total > 1);
+}
+
+/** Numero di pagina, testatina, firma e freccia nei template Notte e Studio (etichette in Montserrat). */
+function drawNightExtras(ctx, s, { sheet, fmt, pageIndex, total, doc, rand, parts, em }) {
+  const W = sheet.w;
+  const H = sheet.h;
+  const t = s.template;
+  const top = fmt.safe ? fmt.safe.top + 0.8 * em : 2.2 * em;
+  const handle = (doc.handle ?? '').trim();
+  const showArrow = s.arrow && total > 1 && pageIndex < total - 1;
+  const counter = t.decor.includes('counter');
+  // Il contatore occupa già il fondo: numero e firma salgono sopra la sua linea.
+  const row = bottomRowTop(H, fmt, em, counter);
+  if (s.pageNumber && !counter) nightLabel(ctx, s, String((doc.pageStart ?? 1) + pageIndex), { x: W / 2, top: row, em, align: 'center', spacing: 0.16 });
+  if (s.runningHead) {
+    const label = parts?.work || parts?.author || '';
+    // Testatina: in alto al centro; a sinistra se a destra c'è il numero grande.
+    if (label && t.decor.includes('bignumber')) nightLabel(ctx, s, label, { x: 2 * em, top, em, maxWidth: W * 0.42 });
+    else if (label) {
+      const side = t.decor.includes('pagelabel') ? W * 0.08 + 4.4 * em : 2 * em;
+      nightLabel(ctx, s, label, { x: W / 2, top, em, align: 'center', maxWidth: W - side * 2 });
+    }
+  }
+  if (handle) nightLabel(ctx, s, handle.startsWith('@') ? handle : `@${handle}`, { x: showArrow ? W * 0.08 : W * 0.92, top: row, em, align: showArrow ? 'left' : 'right', upper: false });
+  if (showArrow) {
+    const small = W * 0.024;
+    drawArrow(ctx, W * 0.92 - small * 3.2, row + 0.3 * em, small * 3.2, small * 1.6, s.pen.color, rand, { dark: s.dark });
+  }
+  drawNightDetails(ctx, s, { sheet, fmt, pageIndex, total, em });
 }
 
 /* ---------- Uscite ---------- */

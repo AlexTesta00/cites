@@ -13,180 +13,228 @@ render_head([
 render_header('home');
 
 $create = page_path('create');
+$knob = '<span class="knob">' . icon('arrow-up-right', 18, 2) . '</span>';
+$dot = '<span class="text-blue-2">.</span>';
 ?>
 <main id="main" class="overflow-x-clip">
 
-  <!-- Hero -->
-  <section class="mx-auto max-w-[1360px] px-5 pt-28 md:px-10 md:pt-36" data-hero>
-    <div class="flex flex-wrap items-end gap-x-14 gap-y-10">
-      <div class="min-w-0 flex-[1_1_40rem]">
-        <p class="inline-flex items-center gap-2.5 rounded-full border border-line bg-paper-2 py-1.5 pl-1.5 pr-4 text-[0.8125rem] font-medium" data-reveal>
-          <span class="rounded-full bg-ink px-2.5 py-1 font-mono text-[0.6875rem] tracking-[0.06em] text-paper uppercase"><?= te('hero.badge') ?></span>
-          <?= te('hero.pill') ?>
-        </p>
-        <h1 class="mt-7 text-[clamp(3.4rem,10vw,8.6rem)] font-medium leading-[0.92] tracking-[-0.055em]" data-hero-title><?= te('hero.title.a') ?><br><em class="serif-italic hl-sweep" style="--hl:0%" data-hl><?= te('hero.title.b') ?></em></h1>
+  <!-- (01) Intestazione: griglia, impulsi, sfere, polvere e il mazzo di template in 3D -->
+  <section id="inizio" class="relative flex min-h-[min(56.25rem,100svh)] items-center overflow-hidden lg:min-h-[56.25rem]" aria-labelledby="hero-title" data-hero>
+    <div class="scene" aria-hidden="true">
+      <div class="grid-lines">
+        <?php for ($k = 0; $k <= 6; $k++) : ?>
+        <span class="grid-line" style="left:<?= round($k * 100 / 6, 3) ?>%;--d:<?= 120 + $k * 75 ?>ms"></span>
+        <?php endfor; ?>
+        <span class="pulse left-[33.333%]" style="--rest:300px;--d:1.6s;--dur:7.5s"></span>
+        <span class="pulse left-[83.333%]" style="--rest:620px;--d:5.2s;--dur:10s"></span>
       </div>
-      <div class="min-w-0 flex-[1_1_20rem] pb-2">
-        <p class="max-w-md text-[1.1875rem] leading-relaxed text-ink-2" data-reveal><?= te('hero.lead') ?></p>
-        <div class="mt-7 flex flex-wrap items-center gap-5" data-reveal>
-          <a class="btn btn-ink btn-arrow min-h-14 pl-6 text-base" href="<?= e($create) ?>" data-transition data-magnetic>
-            <?= te('hero.cta') ?><span class="btn-arrow-icon size-10 bg-lime text-ink"><?= icon('arrow-up-right', 16, 2.2) ?></span>
-          </a>
-          <a class="group inline-flex min-h-11 items-center gap-2.5 font-medium" href="#come-funziona">
-            <?= te('hero.how') ?>
-            <span class="inline-flex size-8 items-center justify-center rounded-full border border-ink transition group-hover:bg-ink group-hover:text-paper"><?= icon('play', 12) ?></span>
-          </a>
-        </div>
-      </div>
+      <span class="big-quote right-[3%] top-[-80px] text-[32rem] lg:top-[-150px] lg:text-[56.25rem]">“</span>
+      <span class="sphere float left-[calc(100%-56px)] top-[calc(47%-56px)] size-28"></span>
+      <span class="sphere float left-[47%] top-[19%] size-[30px] opacity-90" style="--dur:7s;--d:1s"></span>
+      <span class="sphere left-[-66px] top-[calc(62%-40px)] size-20"></span>
+      <span class="dot-patch left-[46%] top-[74%] h-24 w-[8.25rem]"></span>
+      <div class="dust" data-dust data-seed="7" data-count="120"></div>
+      <div class="grain"></div>
     </div>
 
-    <!-- Palco: sagome dei formati e mazzo di template -->
-    <div class="relative mt-14 h-[34rem] border-y border-line sm:h-[38rem]" data-stage>
-      <div aria-hidden="true" class="pointer-events-none absolute inset-0" data-outlines>
-        <div class="absolute bottom-0 left-0 hidden h-[12rem] w-[24%] border border-b-0 border-[#c9c4b9] sm:block" data-outline><span class="label absolute left-3 top-2.5 text-[0.6875rem] text-muted">16:9 · 1920×1080</span></div>
-        <div class="absolute bottom-0 left-[24%] hidden h-[19rem] w-[17%] border border-b-0 border-[#c9c4b9] lg:block" data-outline><span class="label absolute left-3 top-2.5 text-[0.6875rem] text-muted">1:1 · 1080×1080</span></div>
-        <div class="absolute bottom-0 right-[21%] hidden h-[26rem] w-[18%] border border-b-0 border-[#c9c4b9] lg:block" data-outline><span class="label absolute left-3 top-2.5 text-[0.6875rem] text-muted">3:4 · 1080×1440</span></div>
-        <div class="absolute bottom-0 right-0 h-[30rem] w-[30%] border border-b-0 border-[#c9c4b9] sm:h-[34rem] sm:w-[21%]" data-outline><span class="label absolute left-3 top-2.5 text-[0.6875rem] text-muted">9:16 · 1080×1920</span></div>
+    <div class="relative z-[2] flex w-full flex-wrap items-center gap-12 px-[6%] pb-[5.625rem] pt-28 lg:pt-[9.375rem]">
+      <div class="flex min-w-0 flex-[1_1_35rem] flex-col gap-7">
+        <p class="label rise" style="--d:0.1s"><?= te('hero.eyebrow') ?></p>
+        <h1 id="hero-title" class="display grow-in text-[clamp(3.375rem,7.2vw,6.75rem)]"><?= te('hero.title.a') ?> <span class="hl-box"><span class="accent"><?= te('hero.title.b') ?></span></span> <?= te('hero.title.c') ?><?= $dot ?></h1>
+        <p class="lead rise max-w-[30em] text-balance" style="--d:0.35s"><?= te('hero.lead') ?></p>
+        <div class="rise flex max-w-[38.75rem] flex-wrap gap-3.5" style="--d:0.5s">
+          <a class="btn btn-solid btn-knob btn-lg flex-[1_1_16.25rem]" href="<?= e($create) ?>" data-transition><?= te('hero.cta') ?><?= $knob ?></a>
+          <a class="btn btn-ghost btn-lg flex-[1_1_12.5rem]" href="#come-funziona"><?= te('hero.how') ?></a>
+        </div>
+        <ul class="label rise flex flex-wrap gap-x-6 gap-y-2.5 tracking-[0.18em]" style="--d:0.65s" aria-label="<?= te('hero.list') ?>">
+          <li class="flex items-center gap-[9px]"><span class="dot" aria-hidden="true"></span><?= te('hero.chip.templates') ?></li>
+          <li class="flex items-center gap-[9px]"><span class="dot" aria-hidden="true"></span><?= te('hero.chip.carousel') ?></li>
+          <li class="flex items-center gap-[9px]"><span class="dot" aria-hidden="true"></span><?= te('hero.chip.png') ?></li>
+        </ul>
       </div>
 
-      <div class="absolute bottom-8 left-1/2 aspect-[4/5] w-[min(25rem,72vw)] -translate-x-1/2" role="img" aria-label="<?= te('hero.deck') ?>" data-deck>
-        <?php for ($i = 0; $i < 5; $i++) : ?>
-        <div class="deck-card absolute inset-0 overflow-hidden rounded-[4px] bg-[#e7e3da] shadow-[0_2px_4px_rgba(20,18,14,0.12),0_40px_80px_-30px_rgba(20,18,14,0.5)]" data-deck-card></div>
-        <?php endfor; ?>
+      <div class="relative h-[27rem] min-w-0 flex-[1_1_28.75rem] rise sm:h-[34rem] lg:h-[40rem]" style="--d:0.3s" role="group" aria-roledescription="<?= te('hero.deck.role') ?>" aria-label="<?= te('hero.deck') ?>" data-deck>
+        <div class="float absolute inset-0 [perspective:1600px]" style="--dur:8s">
+          <div class="tilt absolute left-1/2 top-1/2 size-0" data-deck-tilt>
+            <div class="deck-card" data-deck-card></div>
+            <div class="deck-card" data-deck-card></div>
+            <div class="deck-card" data-deck-card></div>
+          </div>
+        </div>
+        <div class="callout left-[8%] top-[10%] hidden sm:block" style="--len:150px" aria-hidden="true">
+          <p class="callout-label"><?= te('hero.chip.png') ?></p>
+        </div>
+        <div class="callout left-[70%] top-[88%] hidden sm:block" style="--len:120px" aria-hidden="true">
+          <p class="callout-label"><span><?= te('hero.callout.template') ?> · <span data-deck-name></span></span></p>
+        </div>
+        <div class="absolute bottom-[-6px] right-0 flex items-center gap-3.5">
+          <button type="button" class="icon-btn" aria-label="<?= te('carousel.prev') ?>" data-deck-prev><?= icon('chevron-left', 18, 2) ?></button>
+          <p class="label tracking-[0.16em]" aria-live="polite"><span class="text-paper" data-deck-index>01</span> / 03</p>
+          <button type="button" class="icon-btn" aria-label="<?= te('carousel.next') ?>" data-deck-next><?= icon('chevron-right', 18, 2) ?></button>
+        </div>
       </div>
-
-      <p class="pill absolute left-[6%] top-10 shadow-[0_12px_24px_-16px_rgba(20,18,14,0.4)] sm:left-[30%] sm:top-16" data-chip><span aria-hidden="true" class="size-2.5 rounded-[3px] bg-lime"></span><?= te('hero.chip.templates') ?></p>
-      <p class="pill absolute right-[6%] top-28 hidden shadow-[0_12px_24px_-16px_rgba(20,18,14,0.4)] sm:inline-flex lg:right-[27%] lg:top-36" data-chip><span aria-hidden="true" class="h-0.5 w-3.5 bg-pen"></span><?= te('hero.chip.carousel') ?></p>
-      <p class="pill absolute bottom-24 left-[4%] border-ink bg-ink text-paper shadow-[0_12px_24px_-16px_rgba(20,18,14,0.6)] sm:left-[27%]" data-chip><?= te('hero.chip.png') ?></p>
     </div>
   </section>
 
   <!-- Numeri -->
-  <section class="mx-auto mt-16 max-w-[1360px] px-5 md:px-10" aria-label="<?= te('stats.label') ?>">
-    <div class="on-night flex flex-wrap rounded-[28px] bg-night px-3 py-10 text-paper" data-stats>
-      <div class="min-w-0 flex-[1_1_15rem] px-7 py-3">
-        <p class="label flex items-center gap-2 text-night-muted"><span aria-hidden="true" class="size-2 rounded-full bg-lime animate-pulse-dot"></span><?= te('stats.live') ?></p>
-        <p class="mt-3.5 font-serif text-[5.25rem] leading-[0.95]"><span data-count="people">0</span></p>
-        <p class="mt-2.5 font-medium" data-people-label data-one="<?= te('stats.people.one') ?>" data-many="<?= te('stats.people') ?>" data-zero="<?= te('stats.people.zero') ?>"><?= te('stats.people') ?></p>
-        <p class="mt-1.5 text-sm leading-relaxed text-night-muted"><?= te('stats.people.note') ?></p>
+  <section class="relative z-[2] px-[6%]" aria-label="<?= te('stats.label') ?>">
+    <div class="grid grid-cols-2 gap-px border-y border-line bg-line lg:grid-cols-4" data-stats>
+      <div class="flex min-w-0 flex-col gap-2.5 bg-night py-7 pr-4 even:pl-4 sm:py-8 sm:pr-7 sm:even:pl-7 lg:pl-7 lg:first:pl-0">
+        <p class="label flex items-center gap-[9px]"><span class="dot dot-halo" aria-hidden="true"></span><?= te('stats.live') ?></p>
+        <p class="text-[clamp(2.75rem,5vw,4rem)] font-extrabold leading-none tracking-[-0.04em]"><span data-count="people">0</span></p>
+        <p class="text-[0.9375rem] font-light leading-[1.4] text-soft sm:text-base" data-people-label data-one="<?= te('stats.people.one') ?>" data-many="<?= te('stats.people') ?>" data-zero="<?= te('stats.people.zero') ?>"><?= te('stats.people') ?></p>
+        <p class="text-xs leading-[1.4] text-muted"><?= te('stats.people.note') ?></p>
       </div>
-      <div class="min-w-0 flex-[1_1_15rem] border-paper/15 px-7 py-3 sm:border-l">
-        <p class="label text-night-muted"><?= te('stats.images.label') ?></p>
-        <p class="mt-3.5 font-serif text-[5.25rem] leading-[0.95]"><span data-count="images">0</span></p>
-        <p class="mt-2.5 font-medium"><?= te('stats.images') ?></p>
-        <p class="mt-1.5 text-sm leading-relaxed text-night-muted"><?= te('stats.images.note') ?></p>
+      <div class="flex min-w-0 flex-col gap-2.5 bg-night py-7 pr-4 even:pl-4 sm:py-8 sm:pr-7 sm:even:pl-7 lg:pl-7 lg:first:pl-0">
+        <p class="label"><?= te('stats.images.label') ?></p>
+        <p class="text-[clamp(2.75rem,5vw,4rem)] font-extrabold leading-none tracking-[-0.04em]"><span data-count="images">0</span></p>
+        <p class="text-[0.9375rem] font-light leading-[1.4] text-soft sm:text-base"><?= te('stats.images') ?></p>
+        <p class="text-xs leading-[1.4] text-muted"><?= te('stats.images.note') ?></p>
       </div>
-      <div class="min-w-0 flex-[1_1_15rem] border-paper/15 px-7 py-3 lg:border-l">
-        <p class="label text-night-muted"><?= te('stats.templates.label') ?></p>
-        <p class="mt-3.5 font-serif text-[5.25rem] leading-[0.95]"><span data-count-static="<?= CITES_TEMPLATE_COUNT ?>"><?= CITES_TEMPLATE_COUNT ?></span></p>
-        <p class="mt-2.5 font-medium"><?= te('stats.templates') ?></p>
-        <p class="mt-1.5 text-sm leading-relaxed text-night-muted"><?= te('stats.templates.note') ?></p>
+      <div class="flex min-w-0 flex-col gap-2.5 bg-night py-7 pr-4 even:pl-4 sm:py-8 sm:pr-7 sm:even:pl-7 lg:pl-7 lg:first:pl-0">
+        <p class="label"><?= te('stats.templates.label') ?></p>
+        <p class="text-[clamp(2.75rem,5vw,4rem)] font-extrabold leading-none tracking-[-0.04em]"><?= CITES_TEMPLATE_COUNT ?></p>
+        <p class="text-[0.9375rem] font-light leading-[1.4] text-soft sm:text-base"><?= te('stats.templates') ?></p>
+        <p class="text-xs leading-[1.4] text-muted"><?= te('stats.templates.note') ?></p>
       </div>
-      <div class="min-w-0 flex-[1_1_15rem] border-paper/15 px-7 py-3 sm:border-l">
-        <p class="label text-night-muted"><?= te('stats.price.label') ?></p>
-        <p class="mt-3.5 font-serif text-[5.25rem] leading-[0.95]">0&nbsp;€</p>
-        <p class="mt-2.5 font-medium"><?= te('stats.price') ?></p>
-        <p class="mt-1.5 text-sm leading-relaxed text-night-muted"><?= te('stats.price.note') ?></p>
+      <div class="flex min-w-0 flex-col gap-2.5 bg-night py-7 pr-4 even:pl-4 sm:py-8 sm:pr-7 sm:even:pl-7 lg:pl-7 lg:first:pl-0">
+        <p class="label"><?= te('stats.price.label') ?></p>
+        <p class="text-[clamp(2.75rem,5vw,4rem)] font-extrabold leading-none tracking-[-0.04em]">0&nbsp;€</p>
+        <p class="text-[0.9375rem] font-light leading-[1.4] text-soft sm:text-base"><?= te('stats.price') ?></p>
+        <p class="text-xs leading-[1.4] text-muted"><?= te('stats.price.note') ?></p>
       </div>
     </div>
   </section>
 
-  <!-- Cos'è -->
-  <section class="mx-auto flex max-w-[1360px] flex-wrap gap-x-10 gap-y-6 px-5 py-28 md:px-10 md:py-36">
-    <p class="label label-dot flex-[0_0_14rem] pt-3" data-reveal><?= te('about.label') ?></p>
-    <p class="min-w-0 flex-[1_1_40rem] text-[clamp(1.9rem,4.2vw,3.3rem)] font-medium leading-[1.1] tracking-[-0.035em]" data-scrub-text>
-      <?= te('about.text.a') ?> <span class="text-faint" data-scrub-dim><?= te('about.text.b') ?></span>
-    </p>
-  </section>
-
-  <!-- Template -->
-  <section id="template" class="mx-auto max-w-[1360px] scroll-mt-24 px-5 pb-28 md:px-10 md:pb-36">
-    <div class="flex flex-wrap items-end justify-between gap-6">
-      <div>
-        <p class="label label-dot" data-reveal><?= te('tpl.label') ?></p>
-        <h2 class="mt-4 text-[clamp(2.8rem,6.5vw,5rem)] font-medium leading-[0.95] tracking-[-0.05em]" data-split><?= te('tpl.title.a') ?> <em class="serif-italic"><?= te('tpl.title.b') ?></em></h2>
-        <p class="mt-5 max-w-xl text-[1.0625rem] leading-relaxed text-ink-2" data-reveal><?= te('tpl.lead') ?></p>
+  <!-- (02) Template: famiglie e giostra in 3D -->
+  <section id="template" class="relative scroll-mt-4 px-[6%] pb-28 pt-28 lg:pb-[7.5rem] lg:pt-[8.75rem]" aria-labelledby="tpl-title">
+    <div class="flex flex-wrap items-end justify-between gap-8">
+      <div class="flex min-w-0 flex-[1_1_32.5rem] flex-col gap-[18px]">
+        <p class="label" data-reveal><?= te('tpl.label') ?></p>
+        <h2 id="tpl-title" class="display text-[clamp(2.625rem,5.6vw,5.25rem)]" data-split><?= te('tpl.title') ?><?= $dot ?></h2>
+        <p class="lead max-w-[32em]" data-reveal><?= te('tpl.lead') ?></p>
       </div>
-      <a class="btn btn-ink btn-arrow" href="<?= e($create) ?>" data-transition data-magnetic><?= te('tpl.cta') ?><span class="btn-arrow-icon bg-lime text-ink"><?= icon('arrow-up-right', 16, 2.2) ?></span></a>
+      <p aria-hidden="true" class="outline-num hidden text-[clamp(6rem,11vw,10rem)] sm:block" data-reveal>02</p>
     </div>
-    <div class="scrollbar-none -mx-5 mt-10 flex gap-2 overflow-x-auto px-5 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="<?= te('tpl.filters') ?>" data-tpl-filters></div>
-    <ul class="mt-8 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6" data-tpl-grid aria-live="polite"></ul>
+    <div class="scrollbar-none -mx-[6vw] mt-11 flex gap-2.5 overflow-x-auto px-[6vw] md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="<?= te('tpl.filters') ?>" data-tpl-filters></div>
+    <div class="relative mt-10 h-[22rem] touch-pan-y select-none [perspective:1400px] sm:h-[26rem] lg:h-[29.375rem]" role="group" aria-roledescription="<?= te('hero.deck.role') ?>" aria-label="<?= te('tpl.carousel') ?>" data-carousel>
+      <div class="absolute left-1/2 top-[30px] size-0 [transform-style:preserve-3d] transition-opacity duration-300" data-carousel-track></div>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-x-8 gap-y-5 border-t border-line pt-[22px]">
+      <div class="flex min-w-0 flex-wrap items-baseline gap-x-[18px] gap-y-1">
+        <p class="text-[1.875rem] font-extrabold tracking-[-0.03em]" aria-live="polite"><span data-carousel-name></span><?= $dot ?></p>
+        <p class="label" data-carousel-family></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-3.5">
+        <div class="flex items-center gap-3.5">
+          <button type="button" class="icon-btn bg-transparent" aria-label="<?= te('carousel.prev') ?>" data-carousel-prev><?= icon('chevron-left', 18, 2) ?></button>
+          <p class="label tracking-[0.16em]"><span class="text-paper" data-carousel-index>01</span> / <span data-carousel-total><?= CITES_TEMPLATE_COUNT ?></span></p>
+          <button type="button" class="icon-btn bg-transparent" aria-label="<?= te('carousel.next') ?>" data-carousel-next><?= icon('chevron-right', 18, 2) ?></button>
+        </div>
+        <a class="btn btn-solid btn-knob btn-lg w-full text-[0.875rem] sm:w-auto sm:text-[0.96875rem]" href="<?= e($create) ?>" data-transition data-carousel-cta><?= te('tpl.cta') ?><?= $knob ?></a>
+      </div>
+    </div>
     <noscript><p class="mt-8 text-muted"><?= te('ed.noscript') ?></p></noscript>
   </section>
 
-  <!-- Come funziona -->
-  <section id="come-funziona" class="mx-auto max-w-[1360px] scroll-mt-24 px-5 pb-28 md:px-10 md:pb-36">
-    <div class="flex flex-wrap items-end justify-between gap-6 border-b border-line pb-7">
-      <h2 class="text-[clamp(2.8rem,6.5vw,5rem)] font-medium leading-[0.95] tracking-[-0.05em]" data-split><?= te('how.title.a') ?> <em class="serif-italic"><?= te('how.title.b') ?></em></h2>
-      <p class="label label-dot" data-reveal><?= te('how.label') ?></p>
+  <!-- (03) Come funziona -->
+  <section id="come-funziona" class="relative scroll-mt-4 border-t border-line px-[6%] py-28 lg:py-[7.5rem]" aria-labelledby="how-title">
+    <div class="flex flex-wrap items-end justify-between gap-8">
+      <div class="flex min-w-0 flex-[1_1_32.5rem] flex-col gap-[18px]">
+        <p class="label" data-reveal><?= te('how.label') ?></p>
+        <h2 id="how-title" class="display text-[clamp(2.625rem,5.6vw,5.25rem)]" data-split><?= te('how.title') ?><?= $dot ?></h2>
+      </div>
+      <p aria-hidden="true" class="outline-num hidden text-[clamp(6rem,11vw,10rem)] sm:block" data-reveal>03</p>
     </div>
-    <ol class="grid md:grid-cols-3" data-steps>
-      <?php
-        $steps = [
-            ['01', 'pen', 'how.1.title', 'how.1.text'],
-            ['02', 'layers', 'how.2.title', 'how.2.text'],
-            ['03', 'download', 'how.3.title', 'how.3.text'],
-        ];
-foreach ($steps as $index => [$number, $iconName, $title, $text]) :
-    $border = $index < 2 ? 'md:border-r' : '';
-    $pad = $index === 0 ? 'md:pr-8' : ($index === 1 ? 'md:px-8' : 'md:pl-8');
-    ?>
-      <li class="border-b border-line py-8 md:border-b-0 <?= $border ?> <?= $pad ?>" data-step>
-        <div class="flex items-center justify-between">
-          <span class="font-mono text-[0.8125rem] text-muted"><?= $number ?></span>
-          <span data-draw><?= icon($iconName, 30, 1.4) ?></span>
+    <ol class="mt-14 flex flex-col" data-steps>
+      <li class="grid grid-cols-[repeat(auto-fit,minmax(min(18.75rem,100%),1fr))] items-center gap-x-14 gap-y-6 border-t border-line py-10" data-step>
+        <div class="flex items-center gap-6">
+          <span aria-hidden="true" class="outline-num text-[5.5rem]">01</span>
+          <h3 class="text-[clamp(1.875rem,3vw,2.25rem)] font-extrabold leading-[0.98] tracking-[-0.035em]"><?= te('how.1.title') ?></h3>
         </div>
-        <h3 class="mt-10 text-[1.75rem] font-medium tracking-[-0.03em]"><?= te($title) ?></h3>
-        <p class="mt-2.5 leading-relaxed text-ink-2"><?= te($text) ?></p>
+        <p class="max-w-[30em] text-lg font-light leading-normal text-soft"><?= te('how.1.text') ?></p>
+        <div aria-hidden="true" class="flex flex-col gap-3">
+          <div class="flex min-h-[3.25rem] items-center gap-1 rounded-[14px] border border-line-2 bg-[rgb(242_240_234/0.03)] px-[18px] font-serif text-lg italic"><?= te('how.1.sample') ?><span class="h-[22px] w-0.5 bg-blue-2"></span></div>
+          <span class="inline-flex min-h-10 items-center gap-2 self-start rounded-full border border-[rgb(242_240_234/0.4)] px-4 text-[0.8125rem] font-semibold"><span class="text-blue-3"><?= icon('sparkle', 16, 1.8) ?></span><?= te('ed.inspire') ?></span>
+        </div>
       </li>
-      <?php endforeach; ?>
+      <li class="grid grid-cols-[repeat(auto-fit,minmax(min(18.75rem,100%),1fr))] items-center gap-x-14 gap-y-6 border-t border-line py-10" data-step>
+        <div class="flex items-center gap-6">
+          <span aria-hidden="true" class="outline-num text-[5.5rem]">02</span>
+          <h3 class="text-[clamp(1.875rem,3vw,2.25rem)] font-extrabold leading-[0.98] tracking-[-0.035em]"><?= te('how.2.title') ?></h3>
+        </div>
+        <p class="max-w-[30em] text-lg font-light leading-normal text-soft"><?= te('how.2.text') ?></p>
+        <div aria-hidden="true" class="flex h-[9.375rem] items-center pl-2 [perspective:900px]" data-mini-cards>
+          <div class="mini-card h-[7.5rem] w-24 [transform:rotateY(-22deg)]" data-mini-card="classico"></div>
+          <div class="mini-card -ml-[22px] h-[7.5rem] w-24 shadow-[0_20px_40px_-14px_rgb(0_0_0/0.9),0_0_0_2px_var(--color-blue-2)] [transform:rotateY(-22deg)_translateZ(30px)]" data-mini-card="polvere"></div>
+          <div class="mini-card -ml-[22px] h-[7.5rem] w-24 [transform:rotateY(-22deg)]" data-mini-card="giorno"></div>
+        </div>
+      </li>
+      <li class="grid grid-cols-[repeat(auto-fit,minmax(min(18.75rem,100%),1fr))] items-center gap-x-14 gap-y-6 border-y border-line py-10" data-step>
+        <div class="flex items-center gap-6">
+          <span aria-hidden="true" class="outline-num text-[5.5rem]">03</span>
+          <h3 class="text-[clamp(1.875rem,3vw,2.25rem)] font-extrabold leading-[0.98] tracking-[-0.035em]"><?= te('how.3.title') ?></h3>
+        </div>
+        <p class="max-w-[30em] text-lg font-light leading-normal text-soft"><?= te('how.3.text') ?></p>
+        <div aria-hidden="true" class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex min-h-10 items-center rounded-full border border-line-3 px-3.5 text-xs font-semibold text-soft"><?= te('how.3.a') ?></span>
+          <span class="inline-flex min-h-10 items-center rounded-full bg-paper px-3.5 text-xs font-semibold text-night"><?= te('how.3.b') ?></span>
+          <span class="inline-flex min-h-10 items-center rounded-full border border-line-3 px-3.5 text-xs font-semibold text-soft"><?= te('how.3.c') ?></span>
+          <span class="inline-flex min-h-10 items-center gap-2.5 rounded-full bg-paper py-1 pl-4 pr-1 text-xs font-bold text-night"><?= te('ed.download') ?><span class="inline-flex size-8 items-center justify-center rounded-full bg-blue text-white"><?= icon('download', 15, 2) ?></span></span>
+        </div>
+      </li>
     </ol>
   </section>
 
-  <!-- Funzioni -->
-  <section id="funzioni" class="mx-auto max-w-[1360px] scroll-mt-24 px-5 pb-28 md:px-10 md:pb-36">
-    <div class="flex flex-wrap items-end justify-between gap-6 pb-10">
-      <h2 class="text-[clamp(2.8rem,6.5vw,5rem)] font-medium leading-[0.95] tracking-[-0.05em]" data-split><?= te('feat.title.a') ?> <em class="serif-italic"><?= te('feat.title.b') ?></em></h2>
-      <p class="label label-dot" data-reveal><?= te('feat.label') ?></p>
+  <!-- (04) Funzioni -->
+  <section id="funzioni" class="relative scroll-mt-4 overflow-hidden px-[6%] py-28 lg:py-[7.5rem]" aria-labelledby="feat-title">
+    <span aria-hidden="true" class="sphere sphere-lg bottom-[60px] left-[-70px] size-[16.25rem]"></span>
+    <span aria-hidden="true" class="glow-blue right-[12%] top-[13rem] size-[11.25rem]"></span>
+    <div class="relative flex flex-wrap items-end justify-between gap-8">
+      <div class="flex min-w-0 flex-[1_1_32.5rem] flex-col gap-[18px]">
+        <p class="label" data-reveal><?= te('feat.label') ?></p>
+        <h2 id="feat-title" class="display text-[clamp(2.625rem,5.6vw,5.25rem)]" data-split><?= te('feat.title') ?><?= $dot ?></h2>
+      </div>
+      <p aria-hidden="true" class="outline-num hidden text-[clamp(6rem,11vw,10rem)] sm:block" data-reveal>04</p>
     </div>
-    <ul class="grid border-l border-t border-line sm:grid-cols-2 lg:grid-cols-3" data-features>
+    <ul class="relative mt-14 grid grid-cols-[repeat(auto-fit,minmax(min(20rem,100%),1fr))] gap-5" data-features>
       <?php
-$features = [
-    ['formats', 'feat.formats.title', 'feat.formats.text'],
-    ['feather', 'feat.fonts.title', 'feat.fonts.text'],
-    ['highlighter', 'feat.marks.title', 'feat.marks.text'],
-    ['carousel', 'feat.carousel.title', 'feat.carousel.text'],
-    ['link', 'feat.share.title', 'feat.share.text'],
-    ['book', 'feat.inspire.title', 'feat.inspire.text'],
-];
+      $features = [
+          ['formats', 'feat.formats.title', 'feat.formats.text'],
+          ['type', 'feat.fonts.title', 'feat.fonts.text'],
+          ['marker', 'feat.marks.title', 'feat.marks.text'],
+          ['carousel', 'feat.carousel.title', 'feat.carousel.text'],
+          ['link', 'feat.share.title', 'feat.share.text'],
+          ['sparkle', 'feat.inspire.title', 'feat.inspire.text'],
+      ];
 foreach ($features as [$iconName, $title, $text]) :
     ?>
-      <li class="feature group relative overflow-hidden border-b border-r border-line p-8" data-feature>
-        <span aria-hidden="true" class="absolute inset-0 origin-left scale-x-0 bg-lime transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"></span>
-        <div class="relative">
-          <?= icon($iconName, 28, 1.4) ?>
-          <h3 class="mt-6 text-[1.3125rem] font-medium tracking-[-0.02em]"><?= te($title) ?></h3>
-          <p class="mt-2 text-[0.9375rem] leading-relaxed text-ink-2"><?= te($text) ?></p>
-        </div>
+      <li data-feature>
+        <article class="glass glass-tilt flex h-full min-h-[13.75rem] flex-col gap-3.5 p-7">
+          <span class="text-blue-3"><?= icon($iconName, 28, 1.6) ?></span>
+          <h3 class="text-[1.375rem] font-bold tracking-[-0.02em]"><?= te($title) ?></h3>
+          <p class="text-base font-light leading-normal text-soft"><?= te($text) ?></p>
+        </article>
       </li>
       <?php endforeach; ?>
     </ul>
   </section>
 
-  <!-- Chiusura -->
-  <section class="mx-auto max-w-[1360px] px-5 md:px-10">
-    <div class="on-night relative overflow-hidden rounded-[28px] bg-night px-6 pb-24 pt-20 text-center text-paper md:px-10" data-cta>
-      <div aria-hidden="true" class="marquee overflow-hidden">
-        <div class="marquee-track animate-marquee label whitespace-nowrap text-night-muted">
-          <span class="pr-2"><?= te('cta.authors') ?></span><span class="pr-2"><?= te('cta.authors') ?></span>
-        </div>
+  <!-- (05) Chiusura: orizzonte blu e nastro di autori -->
+  <section id="crea" class="relative flex min-h-[48.75rem] flex-col items-center gap-8 overflow-hidden border-t border-line px-[6%] pt-[8.75rem] text-center" aria-labelledby="cta-title">
+    <div class="scene" aria-hidden="true">
+      <div class="dust" data-dust data-seed="23" data-count="48" data-y0="4" data-y1="74"></div>
+      <div class="horizon-glow top-[300px]"></div>
+      <div class="planet top-[640px]"></div>
+    </div>
+    <p class="label relative" data-reveal><?= te('cta.label') ?></p>
+    <h2 id="cta-title" class="display relative text-[clamp(3.5rem,9vw,8.5rem)] leading-[0.92] tracking-[-0.045em]" data-split><?= te('cta.title') ?><?= $dot ?></h2>
+    <a class="btn btn-solid btn-knob relative min-h-16 min-w-[min(18.75rem,100%)] pl-[1.625rem] text-base" href="<?= e($create) ?>" data-transition data-reveal><?= te('cta.button') ?><span class="knob size-[3.25rem]"><?= icon('arrow-up-right', 18, 2) ?></span></a>
+    <div aria-hidden="true" class="marquee relative mt-[18px] w-full">
+      <div class="marquee-track">
+        <span class="whitespace-nowrap pr-1 font-serif text-2xl italic text-muted"><?= te('cta.authors') ?></span>
+        <span class="whitespace-nowrap pr-1 font-serif text-2xl italic text-muted"><?= te('cta.authors') ?></span>
       </div>
-      <h2 class="mt-12 text-[clamp(3.2rem,9vw,7.5rem)] font-medium leading-[0.92] tracking-[-0.055em]" data-split>
-        <?= te('cta.title.a') ?> <em class="serif-italic hl-sweep text-ink" style="--hl:0%" data-hl><?= te('cta.title.b') ?></em>
-      </h2>
-      <a class="btn btn-lime btn-arrow mt-11 min-h-14 pl-7 text-base font-semibold" href="<?= e($create) ?>" data-transition data-magnetic>
-        <?= te('cta.button') ?><span class="btn-arrow-icon size-10 bg-ink text-paper"><?= icon('arrow-up-right', 16, 2.2) ?></span>
-      </a>
     </div>
   </section>
 </main>
