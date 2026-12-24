@@ -3,12 +3,13 @@
 
 import { $, $$, finePointer, hasGsap, initCommon, initReveals, reduceMotion } from './app.js';
 import { formatNumber, lang, t } from './i18n.js';
-import { readCounter } from './counter.js';
+import { readCounter, recordVisit } from './counter.js';
 import { prepareFonts, renderPage } from './engine/render.js';
 import { QUOTES, SINGLE_WORD } from './engine/samples.js';
 import { FAMILIES, TEMPLATES, getTemplate, templateName } from './engine/templates.js';
 
 initCommon();
+recordVisit('home');
 const gsap = window.gsap;
 const createPath = lang === 'en' ? '/en/create' : '/crea';
 const EASE = 'cubic-bezier(0.2, 0.75, 0.15, 1)';

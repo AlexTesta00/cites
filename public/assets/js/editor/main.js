@@ -2,7 +2,7 @@
 
 import { $, $$, finePointer, hasGsap, initCommon, reduceMotion, toast } from '../app.js';
 import { formatNumber, lang, t } from '../i18n.js';
-import { recordExport } from '../counter.js';
+import { recordExport, recordTemplate, recordVisit } from '../counter.js';
 import { FORMATS, getFormat } from '../engine/formats.js';
 import { FONT_ORDER, FONTS, fontLabel } from '../engine/fonts.js';
 import { HIGHLIGHTERS, INKS, PAPER_CHOICES, PAPERS, PENS } from '../engine/palette.js';
@@ -76,6 +76,7 @@ let composing = false;
 
 async function start() {
   if (!editor) return;
+  recordVisit('create');
   initCommon({ smooth: false });
   const params = new URLSearchParams(window.location.search);
   let loaded = null;
@@ -785,7 +786,8 @@ function setBusy(state) {
   });
 }
 
-async function afterExport(pages) {
+async function afterExport(pages, how) {
+  recordTemplate(how, doc.template);
   const totals = await recordExport(pages);
   if (pages > 1) toast(t('toast.zip', { n: pages }));
   else toast(totals ? t('toast.downloaded', { n: formatNumber(totals.images) }) : t('toast.downloadedPlain'));
@@ -803,7 +805,7 @@ async function download() {
       saveBlob(new Blob([createZip(entries)], { type: 'application/zip' }), lang === 'en' ? 'cites-carousel.zip' : 'cites-carosello.zip');
     }
     burst();
-    await afterExport(files.length);
+    await afterExport(files.length, 'download');
   } catch (error) {
     console.error(error);
     toast(t('toast.error'));
@@ -824,7 +826,7 @@ async function share() {
     prepared = null;
     if (navigator.canShare?.({ files })) {
       await navigator.share({ files, title: 'Cites' });
-      await afterExport(files.length);
+      await afterExport(files.length, 'share');
     } else {
       await copyLink();
     }

@@ -12,7 +12,7 @@ render_head([
 ]);
 render_header('privacy');
 
-$sections = ['who', 'local', 'counter', 'links', 'hosting', 'none', 'rights'];
+$sections = ['who', 'local', 'counter', 'visits', 'links', 'hosting', 'none', 'rights'];
 ?>
 <main id="main" class="overflow-x-clip">
   <section class="relative overflow-hidden" aria-labelledby="privacy-title">

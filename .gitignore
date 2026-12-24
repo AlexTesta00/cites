@@ -7,8 +7,9 @@ public/assets/css/fonts.css
 public/assets/fonts/
 public/assets/vendor/
 public/includes/version.php
+public/includes/templates.json
 
-# Dati scritti dal sito a runtime (contatore, limiti)
+# Dati scritti dal sito a runtime (contatore, limiti, statistiche)
 public/storage/*
 !public/storage/.htaccess
 !public/storage/index.html

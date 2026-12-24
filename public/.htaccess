@@ -36,6 +36,7 @@ ErrorDocument 403 /404.php
   RewriteRule ^en/create/?$ crea.php?lang=en [L,QSA]
   RewriteRule ^en/privacy/?$ privacy.php?lang=en [L,QSA]
   RewriteRule ^api/counter/?$ api/counter.php [L,QSA]
+  RewriteRule ^api/visits/?$ api/visits.php [L,QSA]
 
   # Le pagine .php chiamate direttamente vanno all'indirizzo pulito
   RewriteCond %{THE_REQUEST} \s/(crea|privacy)\.php[\s?] [NC]

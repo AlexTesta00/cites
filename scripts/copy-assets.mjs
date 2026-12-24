@@ -1,8 +1,10 @@
 // Copia nel sito (public/assets) le librerie e i font installati con npm.
 // Così il sito non dipende da CDN esterni e Renovate può aggiornare tutto da package.json.
+// Scrive anche per PHP l'elenco dei template, che così resta uno solo (engine/templates.js).
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TEMPLATES } from '../public/assets/js/engine/templates.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fromModules = (...p) => path.join(root, 'node_modules', ...p);
@@ -70,8 +72,15 @@ async function copyFonts() {
   return rules.length;
 }
 
+/** Id e nome dei template: api/visits.php accetta solo questi id, il report di alextesta.space ne mostra i nomi. */
+async function writeTemplates() {
+  const names = Object.fromEntries(TEMPLATES.map((template) => [template.id, template.name.it]));
+  await writeFile(path.join(root, 'public', 'includes', 'templates.json'), JSON.stringify(names) + '\n');
+}
+
 await rm(toAssets('vendor'), { recursive: true, force: true });
 await rm(toAssets('fonts'), { recursive: true, force: true });
 await copyVendor();
 const count = await copyFonts();
-console.log(`Asset copiati: ${VENDOR.length} librerie, ${count} file di font.`);
+await writeTemplates();
+console.log(`Asset copiati: ${VENDOR.length} librerie, ${count} file di font, elenco di ${TEMPLATES.length} template.`);

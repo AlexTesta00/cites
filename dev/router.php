@@ -20,6 +20,7 @@ $routes = [
     '/en/create' => ['crea.php', ['lang' => 'en']],
     '/en/privacy' => ['privacy.php', ['lang' => 'en']],
     '/api/counter' => ['api/counter.php', []],
+    '/api/visits' => ['api/visits.php', []],
 ];
 
 $sendHeaders = static function (): void {

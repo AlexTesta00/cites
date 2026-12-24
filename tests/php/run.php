@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Test minimi del contatore e degli indirizzi dei file, senza dipendenze: php tests/php/run.php
+ * Test minimi del contatore, delle statistiche e degli indirizzi dei file, senza dipendenze: php tests/php/run.php
  */
 
 require __DIR__ . '/../../public/includes/Counter.php';
@@ -83,6 +83,8 @@ unlink($root . '/js/main.js');
 rmdir($root . '/js/engine');
 rmdir($root . '/js');
 rmdir($root);
+
+require __DIR__ . '/stats.php';
 
 if ($failures > 0) {
     echo PHP_EOL . $failures . ' test falliti' . PHP_EOL;

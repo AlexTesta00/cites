@@ -66,6 +66,7 @@ jobs:
           check /en/create 200
           check /en/privacy 200
           check /api/counter 200
+          check /api/visits 405
           check /includes/bootstrap.php 404
           check /storage/index.html 404
           check /non-esiste 404

@@ -196,6 +196,7 @@ jobs:
           check /en/ 200
           check /en/create 200
           check /api/counter 200
+          check /api/visits 405
           check /includes/bootstrap.php "403 404"
           check /storage/ratelimit.json "403 404"
           # Un browser deve ricevere gli stili e gli script appena caricati, non copie rimaste nella CDN:
