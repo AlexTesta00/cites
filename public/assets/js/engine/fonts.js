@@ -2,7 +2,11 @@
 // e vengono scaricati solo quando servono (document.fonts.load).
 
 export const FONTS = {
-  // Lo stile di alextesta.space: Montserrat per i titoli, Bodoni Moda corsivo per gli accenti.
+  // Lo stile "Carta e puntini" di alextesta.space: Geist per il testo, Doto (a puntini) e Geist Mono per numeri ed etichette.
+  geist: { family: 'Geist', kind: 'sans', weight: 400, italic: false, scale: 1, lh: 1.06, label: 'Geist' },
+  doto: { family: 'Doto', kind: 'sans', weight: 900, italic: false, scale: 0.8, lh: 1.2, label: { it: 'Puntini', en: 'Dots' } },
+  mono: { family: 'Geist Mono', kind: 'sans', weight: 500, italic: false, scale: 0.78, lh: 1.34, label: 'Mono' },
+  // Lo stile Notte e Studio: Montserrat per i titoli, Bodoni Moda corsivo per gli accenti.
   montserrat: { family: 'Montserrat', kind: 'sans', weight: 700, italic: false, scale: 1, lh: 1.08, label: 'Montserrat' },
   bodoni: { family: 'Bodoni Moda', kind: 'book', weight: 500, italic: true, scale: 1, lh: 1.14, label: 'Bodoni' },
   garamond: { family: 'EB Garamond', kind: 'book', weight: 500, italic: true, scale: 1, lh: 1.42, label: 'Garamond' },
@@ -16,7 +20,7 @@ export const FONTS = {
   typewriter: { family: 'Special Elite', kind: 'type', weight: 400, scale: 0.86, lh: 1.5, label: { it: 'Macchina', en: 'Typewriter' } },
 };
 
-export const FONT_ORDER = ['montserrat', 'bodoni', 'garamond', 'cormorant', 'baskerville', 'crimson', 'caveat', 'homemade', 'nothing', 'aurore', 'typewriter'];
+export const FONT_ORDER = ['geist', 'doto', 'mono', 'montserrat', 'bodoni', 'garamond', 'cormorant', 'baskerville', 'crimson', 'caveat', 'homemade', 'nothing', 'aurore', 'typewriter'];
 
 export function getFont(id) {
   return FONTS[id] ?? FONTS.garamond;

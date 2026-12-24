@@ -32,9 +32,11 @@ export const INKS = {
 /*
  * Carte: base al centro, edge ai bordi; grain = grana, fiber = fibre, mottle = macchie morbide,
  * ghost = testo della pagina dietro che traspare, specks = puntini (carta riciclata), foxing = macchie del tempo,
- * film = grana chiara da pellicola sopra a tutto (solo sulle carte scure dei template Notte e Studio).
+ * film = grana chiara da pellicola sopra a tutto (solo sulle carte scure nello stile del sito), veins = vene di marmo.
  */
 export const PAPERS = {
+  marmo: { base: '#F2F2F0', edge: '#EEEEEB', grain: 0.02, fiber: 0, mottle: 0, ghost: 0, veins: 1, name: { it: 'Marmo', en: 'Marble' } },
+  'marmo-nero': { base: '#070707', edge: '#070707', grain: 0, fiber: 0, mottle: 0, ghost: 0, dark: true, film: 0.09, veins: 1, name: { it: 'Onice', en: 'Onyx' } },
   notte: { base: '#0B0B0C', edge: '#0B0B0C', grain: 0, fiber: 0, mottle: 0, ghost: 0, dark: true, film: 0.26, name: { it: 'Notte', en: 'Night' } },
   giorno: { base: '#F2F0EA', edge: '#EAE7DF', grain: 0.03, fiber: 0, mottle: 0.012, ghost: 0, name: { it: 'Giorno', en: 'Day' } },
   gray: { base: '#E8E4DB', edge: '#D2CDC1', grain: 0.11, fiber: 0.35, mottle: 0.05, ghost: 0.075, name: { it: 'Grigia', en: 'Gray' } },
@@ -58,7 +60,7 @@ export const PAPERS = {
 };
 
 /** Carte proposte nel pannello "Personalizza". */
-export const PAPER_CHOICES = ['notte', 'giorno', 'gray', 'ivory', 'white', 'thin', 'aged', 'kraft', 'parchment', 'black', 'cotton', 'blue', 'cream', 'rose'];
+export const PAPER_CHOICES = ['marmo', 'marmo-nero', 'notte', 'giorno', 'gray', 'ivory', 'white', 'thin', 'aged', 'kraft', 'parchment', 'black', 'cotton', 'blue', 'cream', 'rose'];
 
 export const DESKS = {
   kraft: { base: '#C8A97E', edge: '#A88A60', grain: 0.17, fiber: 0.9, mottle: 0.07, specks: 1 },

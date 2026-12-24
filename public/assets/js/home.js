@@ -49,11 +49,12 @@ const familyLabel = (template) => {
 
 /* ---------- Mazzo dell'intestazione ---------- */
 
-const DECK = ['polvere', 'classico', 'evidenza'];
+const DECK = ['porcellana', 'sipario', 'classico'];
+// Le carte dietro restano opache e in ombra (light), così i testi non si leggono uno sull'altro.
 const SLOTS = [
-  { x: 0, y: 0, z: 0, opacity: 1 },
-  { x: 96, y: -48, z: -220, opacity: 0.6 },
-  { x: 192, y: -96, z: -440, opacity: 0.3 },
+  { x: 0, y: 0, z: 0, light: 1 },
+  { x: 96, y: -48, z: -220, light: 0.55 },
+  { x: 192, y: -96, z: -440, light: 0.28 },
 ];
 
 function heroDeck() {
@@ -80,7 +81,7 @@ function heroDeck() {
     cards.forEach((card, i) => {
       const slot = SLOTS[(i - front + 3) % 3];
       let transform = `translate3d(${slot.x * k}px, ${slot.y * k}px, ${slot.z * k}px) rotateY(-16deg) rotateX(5deg)`;
-      let opacity = slot.opacity;
+      let opacity = 1;
       let transition = `transform 1s ${EASE}, opacity 0.8s ease`;
       if (i === leaving) {
         // Attraverso la griglia: la carta davanti viene incontro e svanisce.
@@ -91,6 +92,7 @@ function heroDeck() {
         transition = 'opacity 1s ease';
       }
       Object.assign(card.style, { width: `${width}px`, height: `${height}px`, left: `${-width / 2}px`, top: `${-height / 2}px`, transform, opacity: String(opacity), transition });
+      card.style.setProperty('--light', String(i === leaving ? 1 : slot.light));
     });
     if (nameNode) nameNode.textContent = templateName(getTemplate(DECK[front]), lang);
     if (indexNode) indexNode.textContent = pad(front + 1);
@@ -217,7 +219,7 @@ async function stats() {
 const X = [0, 300, 540, 740];
 const Z = [60, -80, -240, -420];
 const ROTATE = [0, 34, 44, 50];
-const OPACITY = [1, 0.9, 0.6, 0.32];
+const LIGHT = [1, 0.84, 0.5, 0.26];
 
 function templateCarousel() {
   const wrap = $('[data-carousel]');
@@ -316,9 +318,10 @@ function templateCarousel() {
       height: `${Math.round(cardWidth * 1.25)}px`,
       left: `${-cardWidth / 2}px`,
       transform: `translate3d(${X[a] * sign * k}px, 0px, ${Z[a] * k}px) rotateY(${ROTATE[a] * -sign}deg)`,
-      opacity: hidden ? '0' : String(OPACITY[a]),
+      opacity: hidden ? '0' : '1',
       pointerEvents: hidden ? 'none' : '',
     });
+    card.style.setProperty('--light', String(LIGHT[a]));
     card.tabIndex = offset === 0 ? 0 : -1;
     card.dataset.offset = String(offset);
     if (!animate) {

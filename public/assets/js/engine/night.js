@@ -51,7 +51,8 @@ function tone(dark) {
     : { fg: NERO, muted: '#57554F', soft: '#3A3836', line: (a) => rgba(NERO, a * 0.9) };
 }
 
-const hairline = (em) => Math.max(1, em * 0.045);
+/** Linea sottile, sempre visibile anche nelle miniature. */
+export const hairline = (em) => Math.max(1, em * 0.045);
 
 /** Linea di base come nei CSS: il testo centrato in una riga alta `lineHeight`. */
 function baselineIn(ctx, top, lineHeight) {
@@ -61,7 +62,7 @@ function baselineIn(ctx, top, lineHeight) {
   return top + (lineHeight - (ascent + descent)) / 2 + ascent;
 }
 
-function spacedWidth(ctx, text, spacing) {
+export function spacedWidth(ctx, text, spacing) {
   const chars = [...text];
   return chars.reduce((sum, char) => sum + ctx.measureText(char).width, 0) + spacing * Math.max(0, chars.length - 1);
 }
@@ -537,10 +538,17 @@ export function drawGhostWord(ctx, word, { W, H, em, dark, fmt }) {
   ctx.restore();
 }
 
-const BOX_SCALE = { box: 1.2, blue: 1.18 };
+// Segno "b": 'box' riquadro inclinato con Bodoni, 'blue' Bodoni blu senza riquadro, 'dot' riquadro dritto con
+// il carattere a puntini, 'pixel' come 'dot' ma allo stesso corpo del testo (per le frasi già a puntini).
+const BOX_SCALE = { box: 1.2, blue: 1.18, dot: 1.16, pixel: 1 };
+const BOX_ROOM = { box: 0.28, blue: 0.04, dot: 0.58, pixel: 0.6 };
 
-export function boxScale(style) {
-  return BOX_SCALE[style] ?? BOX_SCALE.box;
+const isDotted = (style) => style === 'dot' || style === 'pixel';
+
+/** Carattere della parola nel riquadro, già ingrandito rispetto al testo. */
+export function boxFont(style, size) {
+  const big = size * (BOX_SCALE[style] ?? BOX_SCALE.box);
+  return isDotted(style) ? fontString(FONTS.doto, big, { weight: 900 }) : fontString(FONTS.bodoni, big, { italic: true, weight: 500 });
 }
 
 /** Parti di una parola con il riquadro blu: punteggiatura prima, parola, punteggiatura dopo. */
@@ -549,16 +557,16 @@ function boxParts(text) {
   return { before: text.slice(0, lead), core: text.slice(lead, text.length - trail), after: text.slice(text.length - trail) };
 }
 
-/** Larghezza di una parola con il riquadro blu (a corpo REF: measureBig misura il Bodoni già ingrandito). */
+/** Larghezza di una parola con il riquadro blu (a corpo REF: measureBig misura il carattere già ingrandito). */
 export function boxWordWidth(text, measure, measureBig, style, ref) {
   const { before, core, after } = boxParts(text);
-  return measure(before) + measureBig(core) + (style === 'blue' ? 0.04 : 0.28) * ref + measure(after);
+  return measure(before) + measureBig(core) + (BOX_ROOM[style] ?? BOX_ROOM.box) * ref + measure(after);
 }
 
 const DOT_END = /^(.*?)\.([»”"’]*)$/u;
 
 /** Disegna il testo; se richiesto il punto finale è blu. */
-export function fillInk(ctx, text, x, y, blueDot) {
+export function fillInk(ctx, text, x, y, blueDot, dotColor = BLUE_2) {
   const match = blueDot ? DOT_END.exec(text) : null;
   if (!match) {
     ctx.fillText(text, x, y);
@@ -569,31 +577,43 @@ export function fillInk(ctx, text, x, y, blueDot) {
   const dotX = x + ctx.measureText(head).width;
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = BLUE_2;
+  ctx.fillStyle = dotColor;
   ctx.fillText('.', dotX, y);
   ctx.restore();
   if (tail) ctx.fillText(tail, dotX + ctx.measureText('.').width, y);
 }
 
 /**
- * Parola con il riquadro blu inclinato (Bodoni corsivo bianco) o, con lo stile 'blue', in Bodoni blu.
+ * Parola con il riquadro blu inclinato (Bodoni corsivo bianco), dritto (a puntini) o, con lo stile 'blue',
+ * in Bodoni blu. `invert`: riquadro bianco e scritta blu, per i testi già su fondo blu.
  * Il contesto è già traslato all'inizio della parola, sulla linea di base.
  */
-export function drawBoxWord(ctx, text, size, { style, mainFont, spacing, blueDot }) {
+export function drawBoxWord(ctx, text, size, { style, mainFont, spacing, blueDot, dotColor, invert = false }) {
   const { before, core, after } = boxParts(text);
   ctx.save();
   ctx.font = mainFont;
   setSpacing(ctx, spacing);
   ctx.fillText(before, 0, 0);
   let x = before ? ctx.measureText(before).width : 0;
-  ctx.font = fontString(FONTS.bodoni, size * boxScale(style), { italic: true, weight: 500 });
+  ctx.font = boxFont(style, size);
   setSpacing(ctx, 0);
   const coreWidth = ctx.measureText(core).width;
   ctx.globalCompositeOperation = 'source-over';
   if (style === 'blue') {
     ctx.fillStyle = BLUE;
     ctx.fillText(core, x, 0);
-    x += coreWidth + 0.04 * size;
+    x += coreWidth + BOX_ROOM.blue * size;
+  } else if (isDotted(style)) {
+    // Come la parola evidenziata sul sito: margine .05em, bordo .2em, da .03em sotto la cima a .08em sotto il fondo.
+    const k = BOX_SCALE[style];
+    const margin = style === 'pixel' ? 0.1 * size : 0.05 * k * size;
+    const pad = 0.2 * k * size;
+    ctx.fillStyle = invert ? '#FFFFFF' : BLUE;
+    if (style === 'pixel') ctx.fillRect(x + margin, -0.9 * size, coreWidth + pad * 2, 1.2 * size);
+    else ctx.fillRect(x + margin, -0.82 * k * size, coreWidth + pad * 2, 1.05 * k * size);
+    ctx.fillStyle = invert ? BLUE : '#FFFFFF';
+    ctx.fillText(core, x + margin + pad, 0);
+    x += coreWidth + (margin + pad) * 2;
   } else {
     const left = x - 0.06 * size;
     const right = x + coreWidth + 0.34 * size;
@@ -609,14 +629,14 @@ export function drawBoxWord(ctx, text, size, { style, mainFont, spacing, blueDot
     ], 0.12 * size));
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(core, x + 0.14 * size, 0);
-    x += coreWidth + 0.28 * size;
+    x += coreWidth + BOX_ROOM.box * size;
   }
   ctx.restore();
   if (after) {
     ctx.save();
     ctx.font = mainFont;
     setSpacing(ctx, spacing);
-    fillInk(ctx, after, x, 0, blueDot);
+    fillInk(ctx, after, x, 0, blueDot, dotColor);
     ctx.restore();
   }
 }

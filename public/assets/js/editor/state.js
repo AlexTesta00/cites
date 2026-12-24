@@ -9,7 +9,7 @@ const STORAGE_KEY = 'cites:doc:v1';
 export function createDoc({ text = '', author = '', work = '' } = {}) {
   return {
     v: 1,
-    template: 'polvere',
+    template: 'porcellana',
     format: 'post',
     seed: randomSeed(),
     quoteMarks: 'none',

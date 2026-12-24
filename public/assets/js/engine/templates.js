@@ -2,8 +2,9 @@
 // impaginazione, segni, dettagli) che l'utente può poi cambiare in "Personalizza".
 
 export const FAMILIES = [
-  { id: 'notte', name: { it: 'Notte', en: 'Night' }, isNew: true },
-  { id: 'studio', name: { it: 'Studio', en: 'Studio' }, isNew: true },
+  { id: 'puntini', name: { it: 'Carta e puntini', en: 'Paper & dots' }, isNew: true },
+  { id: 'notte', name: { it: 'Notte', en: 'Night' } },
+  { id: 'studio', name: { it: 'Studio', en: 'Studio' } },
   { id: 'book', name: { it: 'Pagine di libro', en: 'Book pages' } },
   { id: 'special', name: { it: 'Carte speciali', en: 'Special papers' } },
   { id: 'notebook', name: { it: 'Quaderni', en: 'Notebooks' } },
@@ -41,12 +42,15 @@ const DEFAULTS = {
   ghost: null,
   decor: [],
   sample: 0,
+  // Template Carta e puntini (vedi dots.js)
+  scene: null, // composizione dello sfondo e posto del testo
+  over: null, // il testo sta su una lastra nera ('plate') o su una nuvoletta blu ('accent') invece che sulla carta
   // Template Notte e Studio (misure in em = 1/24 del lato di riferimento, vedi night.js)
   box: null, // riquadro del testo [x, y, larghezza, altezza] in frazioni del foglio
   em: null, // corpo massimo del testo in em
   tracking: 0, // spaziatura tra le lettere in em (solo con il carattere del template)
   dot: false, // punto finale blu
-  boxStyle: 'box', // segno "b": 'box' riquadro blu inclinato, 'blue' parola blu senza riquadro
+  boxStyle: 'box', // segno "b": 'box' riquadro blu inclinato, 'blue' parola blu senza riquadro, 'dot' e 'pixel' riquadro dritto a puntini
   labelDot: false, // pallino blu davanti all'etichetta dell'autore
   labelWork: 'inline', // opera nell'etichetta ('inline') o sotto, in Bodoni corsivo ('below')
   labelColor: null,
@@ -57,12 +61,27 @@ const DEFAULTS = {
   dustTop: 1, // frazione dell'altezza in cui cade la polvere
 };
 
+// Base comune dei template Carta e puntini: marmo chiaro, Geist fitto, punto finale blu, contatore nei caroselli.
+const DOTS = { paper: 'marmo', ink: 'black', light: 'none', gutter: false, ghost: 0, hl: 'blue', pen: 'electric', font: 'geist', weight: 400, tracking: -0.045, align: 'left', valign: 'bottom', lineHeight: 1.02, dot: true, boxStyle: 'dot', pageNumber: 'many' };
+
 const T = (id, family, name, options) => ({ ...DEFAULTS, ...options, id, family, name, decor: options.decor ?? [] });
 
 // Base comune dei template nello stile di alextesta.space: carta nera, niente luce fotografica né piega.
 const NIGHT = { paper: 'notte', ink: 'white', light: 'none', gutter: false, ghost: 0, hl: 'electric', pen: 'electric' };
 
 export const TEMPLATES = [
+  // Carta e puntini
+  T('porcellana', 'puntini', { it: 'Porcellana', en: 'Porcelain' }, { ...DOTS, scene: 'porcellana', em: 2.75, author: 'tag', sample: 0 }),
+  T('parola', 'puntini', { it: 'Parola chiave', en: 'Key word' }, { ...DOTS, scene: 'parola', weight: 300, tracking: -0.03, valign: 'center', em: 2.5, lineHeight: 1.26, dot: false, marks: 'key-b', author: 'proof', sample: 4 }),
+  T('puntini', 'puntini', { it: 'Puntini', en: 'Dots' }, { ...DOTS, scene: 'puntini', font: 'doto', weight: 900, tracking: 0, valign: 'center', em: 4, lineHeight: 1.2, boxStyle: 'pixel', author: 'foot', sample: 2 }),
+  T('passo', 'puntini', { it: 'Passo', en: 'Step' }, { ...DOTS, scene: 'passo', em: 2.45, author: 'tag', sample: 14 }),
+  T('figura', 'puntini', { it: 'Figura', en: 'Plate' }, { ...DOTS, scene: 'figura', over: 'plate', ink: 'white', hl: 'electric', valign: 'top', em: 2.35, author: 'caption', sample: 1 }),
+  T('messaggio', 'puntini', { it: 'Messaggio', en: 'Message' }, { ...DOTS, scene: 'messaggio', over: 'accent', ink: 'white', hl: 'electric', pen: 'lime', font: 'mono', weight: 500, tracking: -0.02, valign: 'center', em: 1.85, lineHeight: 1.36, dot: false, author: 'chat', sample: 8 }),
+  T('bozza', 'puntini', { it: 'Bozza', en: 'Draft' }, { ...DOTS, scene: 'bozza', valign: 'center', em: 2.25, author: 'draft', sample: 5 }),
+  T('quadrante', 'puntini', { it: 'Quadrante', en: 'Dial' }, { ...DOTS, scene: 'quadrante', align: 'center', valign: 'center', em: 1.9, lineHeight: 1.06, author: 'under', sample: 11 }),
+  T('retino', 'puntini', { it: 'Retino', en: 'Halftone' }, { ...DOTS, scene: 'retino', weight: 500, em: 2.5, author: 'under', sample: 17 }),
+  T('sipario', 'puntini', { it: 'Sipario', en: 'Curtain' }, { ...DOTS, scene: 'sipario', paper: 'marmo-nero', ink: 'white', hl: 'electric', align: 'center', valign: 'center', em: 2.55, author: 'under', sample: 3 }),
+
   // Notte
   T('polvere', 'notte', { it: 'Polvere', en: 'Dust' }, { ...NIGHT, font: 'bodoni', italic: true, weight: 500, tracking: -0.01, box: [0.096, 0.12, 0.808, 0.76], em: 2.1, lineHeight: 1.12, author: 'label', labelDot: true, labelWork: 'below', labelGap: 1.4, haze: { x: 0.5, y: 0.42, color: '#17171A', stop: 0.68 }, dust: 64, sample: 1 }),
   T('orizzonte', 'notte', { it: 'Orizzonte', en: 'Horizon' }, { ...NIGHT, font: 'montserrat', weight: 700, tracking: -0.025, box: [0.092, 0.06, 0.816, 0.52], em: 1.55, lineHeight: 1.12, author: 'label', labelGap: 1.2, decor: ['horizon'], dust: 44, dustTop: 0.6, sample: 12 }),
@@ -136,9 +155,14 @@ export function getTemplate(id) {
   return TEMPLATE_BY_ID[id] ?? TEMPLATE_BY_ID.classico;
 }
 
-/** Template nello stile del sito (Notte e Studio): usano night.js per sfondo, etichette e segni. */
+/** Template Notte e Studio: usano night.js per sfondo, etichette e segni. */
 export function isNight(template) {
   return template.family === 'notte' || template.family === 'studio';
+}
+
+/** Template Carta e puntini: usano dots.js per sfondo, etichette e dettagli. */
+export function isDots(template) {
+  return template.scene !== null;
 }
 
 export function templateName(template, lang) {

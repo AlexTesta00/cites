@@ -15,12 +15,14 @@ const VENDOR = [
   ['lenis/dist/lenis.min.js', 'vendor/lenis/lenis.min.js'],
 ];
 
-// Font dell'interfaccia e dei template Notte e Studio (Montserrat, Bodoni Moda, come su alextesta.space),
-// della scheda di biblioteca (Geist Mono) e degli altri template.
+// Font dell'interfaccia e dei template Notte e Studio (Montserrat, Bodoni Moda), dei template Carta e puntini
+// (Geist, Geist Mono, Doto, come su alextesta.space; il Mono anche per la scheda di biblioteca) e degli altri.
 const FONTS = [
   { pkg: '@fontsource-variable/montserrat', css: ['wght.css'], family: 'Montserrat' },
   { pkg: '@fontsource-variable/bodoni-moda', css: ['wght.css', 'wght-italic.css'], family: 'Bodoni Moda' },
+  { pkg: '@fontsource-variable/geist', css: ['wght.css'], family: 'Geist' },
   { pkg: '@fontsource-variable/geist-mono', css: ['wght.css'], family: 'Geist Mono' },
+  { pkg: '@fontsource-variable/doto', css: ['wght.css'], family: 'Doto' },
   { pkg: '@fontsource/eb-garamond', css: ['400.css', '500.css', '400-italic.css', '500-italic.css'] },
   { pkg: '@fontsource/cormorant-garamond', css: ['500.css', '600.css', '500-italic.css'] },
   { pkg: '@fontsource/libre-baskerville', css: ['400.css', '700.css', '400-italic.css'] },

@@ -244,6 +244,79 @@ function paintWood(ctx, rect, rand) {
   ctx.restore();
 }
 
+/** Traccia morbida lungo una serie di punti. */
+function smoothPath(points) {
+  const path = new Path2D();
+  path.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length - 1; i += 1) {
+    path.quadraticCurveTo(points[i].x, points[i].y, (points[i].x + points[i + 1].x) / 2, (points[i].y + points[i + 1].y) / 2);
+  }
+  const last = points[points.length - 1];
+  path.lineTo(last.x, last.y);
+  return path;
+}
+
+/** Vene di marmo: linee sottili e irregolari che si diramano, con un alone appena percettibile. Mai due volte uguali. */
+export function paintVeins(ctx, rect, amount, rand, dark) {
+  const unit = Math.sqrt(rect.w * rect.h) / 1200;
+  const step = 17 * unit;
+  const veins = [];
+  const grow = (x0, y0, angle, length, width, strength, depth) => {
+    const points = [{ x: x0, y: y0 }];
+    let x = x0;
+    let y = y0;
+    let heading = angle;
+    const count = Math.max(6, Math.round(length / step));
+    for (let i = 0; i < count; i += 1) {
+      heading += (rand() - 0.5) * 1.1 + (angle - heading) * 0.15;
+      // Ogni tanto un gomito.
+      if (rand() < 0.07) heading += (rand() - 0.5) * 2.1;
+      const length_ = step * between(rand, 0.6, 1.4);
+      x += Math.cos(heading) * length_;
+      y += Math.sin(heading) * length_;
+      points.push({ x, y });
+      if (depth < 2 && i > 3 && rand() < 0.026) {
+        grow(x, y, heading + (rand() < 0.5 ? -1 : 1) * between(rand, 0.5, 1.3), length * between(rand, 0.22, 0.5), width * 0.62, strength * 0.72, depth + 1);
+      }
+    }
+    veins.push({ points, width, strength });
+  };
+  const tilt = between(rand, 0.35, 0.75) * (rand() < 0.5 ? 1 : -1);
+  const long = Math.hypot(rect.w, rect.h);
+  for (let i = 0; i < 3; i += 1) {
+    const fromLeft = rand() < 0.5;
+    grow(rect.x + (fromLeft ? -0.03 : 1.03) * rect.w, rect.y + rect.h * ((i + between(rand, 0.1, 0.9)) / 3), fromLeft ? tilt : Math.PI - tilt, long * between(rand, 0.45, 0.8), unit * between(rand, 1.2, 2), between(rand, 0.75, 1), 0);
+  }
+  for (let i = 0; i < 2; i += 1) {
+    grow(rect.x + rand() * rect.w, rect.y + rand() * rect.h, rand() * Math.PI * 2, long * between(rand, 0.1, 0.24), unit * between(rand, 0.8, 1.3), between(rand, 0.4, 0.75), 1);
+  }
+
+  const color = dark ? '#FFFFFF' : '#0B0B0B';
+  const line = (dark ? 0.2 : 0.095) * amount;
+  const glow = (dark ? 0.012 : 0.0045) * amount;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const { points, width, strength } of veins) {
+    const path = smoothPath(points);
+    ctx.strokeStyle = rgba(color, (glow * strength).toFixed(4));
+    for (const w of [44, 30, 18, 9]) {
+      ctx.lineWidth = w * unit;
+      ctx.stroke(path);
+    }
+    // Il tratto è più marcato al centro e si perde alle estremità: tre pezzi sempre più corti, uno sull'altro.
+    const n = points.length;
+    for (const [from, to, alpha, k] of [[0, 1, 0.34, 0.7], [0.12, 0.86, 0.33, 0.85], [0.3, 0.68, 0.33, 1.1]]) {
+      const part = points.slice(Math.floor(n * from), Math.ceil(n * to));
+      if (part.length < 3) continue;
+      ctx.strokeStyle = rgba(color, (line * strength * alpha * 1.6).toFixed(4));
+      ctx.lineWidth = Math.max(0.6, width * k);
+      ctx.stroke(smoothPath(part));
+    }
+  }
+  ctx.restore();
+}
+
 function paintLinen(ctx, rect, rand) {
   ctx.save();
   ctx.lineWidth = 1;
@@ -294,6 +367,7 @@ export function paintSurface(ctx, rect, surface, rand, clip) {
   }
   if (surface.wood) paintWood(ctx, rect, rand);
   if (surface.linen) paintLinen(ctx, rect, rand);
+  if (surface.veins) paintVeins(ctx, rect, surface.veins, rand, surface.dark);
   paintGrain(ctx, rect, surface.grain * 4.2, rand);
   if (surface.fiber) paintFibers(ctx, rect, surface.fiber, rand, surface.dark);
   if (surface.specks) paintSpecks(ctx, rect, surface.specks, rand);

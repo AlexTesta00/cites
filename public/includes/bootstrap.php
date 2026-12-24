@@ -10,7 +10,7 @@ declare(strict_types=1);
 const CITES_SITE_URL = 'https://cites.alextesta.space';
 const CITES_REPO_URL = 'https://github.com/AlexTesta00/cites';
 const CITES_AUTHOR_URL = 'https://alextesta.space';
-const CITES_TEMPLATE_COUNT = 50;
+const CITES_TEMPLATE_COUNT = 60;
 const CITES_LANGS = ['it', 'en'];
 
 define('CITES_PUBLIC', dirname(__DIR__));

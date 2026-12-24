@@ -14,11 +14,14 @@ import {
 import { autoMarks, displayWords, punctuationSpan, smarten, tokenize } from './text.js';
 import { REF_SIZE, fitText, placeLines } from './layout.js';
 import { between, seeded, wobble } from './random.js';
-import { getTemplate, isNight } from './templates.js';
+import { getTemplate, isDots, isNight } from './templates.js';
 import {
-  NIGHT_AUTHORS, adjustNightBox, bottomRowTop, boxScale, boxWordWidth, clearBottomRow, drawBoxWord, drawGhostWord, drawNightAuthor,
+  NIGHT_AUTHORS, adjustNightBox, bottomRowTop, boxFont, boxWordWidth, clearBottomRow, drawBoxWord, drawGhostWord, drawNightAuthor,
   drawNightDetails, emOf, fillInk, measurer, nightAuthorHeight, nightLabel, paintNight, setSpacing,
 } from './night.js';
+import {
+  ACCENT, ACCENT_DARK, dotsAuthorHeight, dotsBox, dotsLayout, drawDotsAuthor, drawDotsBehind, drawDotsDetails, drawDotsGhost, paintDots, snapToPixels,
+} from './dots.js';
 
 const DEG = Math.PI / 180;
 
@@ -34,14 +37,17 @@ export function resolveSettings(doc) {
   const ownFont = fontId === template.font;
   const templateFont = getFont(template.font);
   const paperLum = luminance(paper.base);
+  // Il testo può stare su una lastra nera o su una nuvoletta blu anche quando la carta è chiara.
+  const onDark = Boolean(template.over) || paperLum < 0.2;
   let ink = (INKS[o.ink] ?? INKS[template.ink] ?? INKS.black).color;
-  if (paperLum < 0.2 && luminance(ink) < 0.35) ink = INKS.white.color;
-  if (paperLum > 0.45 && luminance(ink) > 0.7) ink = INKS.black.color;
+  if (onDark && luminance(ink) < 0.35) ink = INKS.white.color;
+  if (!onDark && paperLum > 0.45 && luminance(ink) > 0.7) ink = INKS.black.color;
   return {
     template,
     paperId,
     paper,
     dark: paperLum < 0.2,
+    onDark,
     fontId,
     font,
     italic: template.italic && font.italic,
@@ -54,7 +60,8 @@ export function resolveSettings(doc) {
     pen: PENS[o.pen] ?? PENS[template.pen],
     align: o.align ?? template.align,
     sizeFactor: ((o.size ?? 100) / 100) * template.size,
-    pageNumber: o.pageNumber ?? template.pageNumber,
+    // 'many': solo nei caroselli (il contatore dei template Carta e puntini).
+    pageNumber: o.pageNumber ?? (template.pageNumber === 'many' ? (doc.pages ?? []).length > 1 : template.pageNumber),
     runningHead: o.runningHead ?? template.runningHead,
     arrow: o.arrow ?? false,
     light: template.light,
@@ -75,9 +82,14 @@ export function fontsFor(doc) {
   if (t.author === 'typed' || t.decor.includes('libcard') || t.decor.includes('postcard')) list.push([FONTS.typewriter, {}]);
   if (t.layout === 'chapter' || t.decor.includes('stamp')) list.push([FONTS.cormorant, {}], [FONTS.cormorant, { italic: true }]);
   if (t.author === 'sign') list.push([s.font.kind === 'hand' ? s.font : FONTS.homemade, {}]);
+  if (isDots(t)) {
+    list.push([FONTS.geist, { weight: 400 }], [FONTS.geist, { weight: 500 }], [FONTS.mono, { weight: 500 }], [FONTS.doto, { weight: 900 }]);
+    return list;
+  }
   const night = isNight(t);
   if (night || usesMark(doc, 'g')) list.push([FONTS.montserrat, { weight: 600 }], [FONTS.montserrat, { weight: 800 }]);
   if (night || usesMark(doc, 'b')) list.push([FONTS.bodoni, { italic: true, weight: 500 }]);
+  if (t.decor.includes('libcard')) list.push([FONTS.mono, { weight: 500 }]);
   return list;
 }
 
@@ -87,9 +99,6 @@ function usesMark(doc, flag) {
 
 export async function prepareFonts(doc) {
   await loadFonts(fontsFor(doc));
-  if (getTemplate(doc.template).decor.includes('libcard') && typeof document !== 'undefined') {
-    await document.fonts.load('500 20px "Geist Mono"').catch(() => []);
-  }
 }
 
 /* ---------- Geometria ---------- */
@@ -269,7 +278,7 @@ function templateBox(t, fmt, W, H) {
 const largeCache = new Map();
 const smallCache = new Map();
 
-function paintBackground(ctx, s, fmt, geo, rand, lang, seed, pageIndex) {
+function paintBackground(ctx, s, fmt, geo, rand, lang, seed, pageIndex, row) {
   const t = s.template;
   const W = fmt.w;
   const H = fmt.h;
@@ -314,6 +323,10 @@ function paintBackground(ctx, s, fmt, geo, rand, lang, seed, pageIndex) {
     return;
   }
   paintSurface(ctx, full, s.paper, rand);
+  if (isDots(t)) {
+    paintDots(ctx, s, fmt, seed, pageIndex, row);
+    return;
+  }
   if (isNight(t)) {
     paintNight(ctx, s, fmt, seed, pageIndex);
     return;
@@ -334,8 +347,9 @@ function paintBackground(ctx, s, fmt, geo, rand, lang, seed, pageIndex) {
   }
 }
 
-function cachedBackground(s, fmt, geo, seed, pageIndex, scale, lang) {
-  const key = [s.template.id, s.paperId, fmt.id, seed, pageIndex, scale.toFixed(3), lang].join('|');
+function cachedBackground(s, fmt, geo, seed, pageIndex, scale, lang, row) {
+  // La riga in basso sposta schede e cornici solo nei template Carta e puntini.
+  const key = [s.template.id, s.paperId, fmt.id, seed, pageIndex, scale.toFixed(3), lang, isDots(s.template) && row].join('|');
   const backgroundCache = scale < 0.4 ? smallCache : largeCache;
   const limit = scale < 0.4 ? 48 : 6;
   if (backgroundCache.has(key)) {
@@ -349,7 +363,7 @@ function cachedBackground(s, fmt, geo, seed, pageIndex, scale, lang) {
   canvas.height = Math.round(fmt.h * scale);
   const ctx = canvas.getContext('2d');
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  paintBackground(ctx, s, fmt, geo, seeded(seed, s.template.id, 'background', pageIndex), lang, seed, pageIndex);
+  paintBackground(ctx, s, fmt, geo, seeded(seed, s.template.id, 'background', pageIndex), lang, seed, pageIndex, row);
   backgroundCache.set(key, canvas);
   while (backgroundCache.size > limit) backgroundCache.delete(backgroundCache.keys().next().value);
   return canvas;
@@ -392,7 +406,7 @@ export function renderPage(ctx, doc, pageIndex, { scale, lang = 'it', total = 1 
   setSpacing(ctx, 0);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.drawImage(cachedBackground(s, fmt, geo, seed, pageIndex, scale, lang), 0, 0);
+  ctx.drawImage(cachedBackground(s, fmt, geo, seed, pageIndex, scale, lang, hasBottomRow(s, doc, total)), 0, 0);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
   ctx.save();
@@ -423,16 +437,19 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
   const authorStyle = t.author;
   const W = sheet.w;
   const H = sheet.h;
-  const dark = s.dark;
+  const dark = s.onDark;
   const em = emOf(W, H);
   const nightAuthor = NIGHT_AUTHORS.has(authorStyle);
+  // Template Carta e puntini: la scena decide dove stanno testo, etichette e oggetti.
+  const dots = isDots(t) ? dotsLayout(t, fmt, hasBottomRow(s, doc, total)) : null;
   let box = nightAuthor ? adjustNightBox(contentArea, t, showAuthor ? parts : null, em, sheet, fmt) : contentArea;
-  if (isNight(t) && hasBottomRow(s, doc, total)) box = clearBottomRow(box, sheet, fmt, em, t.decor.includes('counter'));
+  if (dots) box = dotsBox(dots, t, showAuthor ? parts : null);
+  else if (isNight(t) && hasBottomRow(s, doc, total)) box = clearBottomRow(box, sheet, fmt, em, t.decor.includes('counter'));
 
   // Misure a corpo di riferimento (con la spaziatura tra le lettere del template, se c'è).
   const refFont = fontString(font, REF_SIZE, { italic: s.italic, weight: s.weight });
   const measure = measurer(ctx, refFont, REF_SIZE * s.tracking);
-  const measureBig = measurer(ctx, fontString(FONTS.bodoni, REF_SIZE * boxScale(t.boxStyle), { italic: true, weight: 500 }));
+  const measureBig = measurer(ctx, boxFont(t.boxStyle, REF_SIZE));
   const space = measure(' ') * (font.kind === 'hand' ? 1.15 : 1);
 
   let dropLetter = '';
@@ -451,7 +468,7 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
     }
   }
 
-  // Le parole col riquadro blu sono più larghe: Bodoni ingrandito più il margine del riquadro.
+  // Le parole col riquadro blu sono più larghe: carattere ingrandito più il margine del riquadro.
   const widthOf = (index) => ((marks[index] ?? '').includes('b') ? boxWordWidth(display[index], measure, measureBig, t.boxStyle, REF_SIZE) : measure(display[index]));
   const paragraphs = rawLines.map((line) => line.map((token) => ({ index: token.index, text: display[token.index], w: widthOf(token.index) })));
   const lineHeight = t.lineHeight ?? (t.layout === 'big' ? 1.02 : t.layout === 'word' ? 1.15 : font.lh);
@@ -459,8 +476,8 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
   const unit = Math.min(box.w, W);
   let maxSize;
   if (t.em) {
-    // Template Notte e Studio: corpo in em, più grande per le frasi brevissime.
-    maxSize = Math.min(t.em * em * (tokens.length <= 3 ? 1.2 : 1), box.h * 0.3);
+    // Template nello stile del sito: corpo in em, più grande per le frasi brevissime.
+    maxSize = Math.min(t.em * em * (dots?.grow ?? 1) * (tokens.length <= 3 ? 1.2 : 1), box.h * 0.3);
   } else switch (t.layout) {
     case 'word':
       maxSize = unit * 0.2;
@@ -487,6 +504,7 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
   const authorGap = (size) => size * (t.layout === 'big' ? 0.55 : 0.8);
   const extraHeight = (size) => {
     if (!showAuthor) return 0;
+    if (dots) return dotsAuthorHeight(t, parts, em);
     if (nightAuthor) return nightAuthorHeight(t, parts, em);
     return authorStyle !== 'note' ? authorGap(size) + authorSizeFor(authorStyle, size, W) * 1.25 : 0;
   };
@@ -494,8 +512,17 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
   const layout = fitText({ paragraphs, space, box, lineHeight, minSize, maxSize, mode: layoutMode, extraHeight, drop });
   const size = layout.size;
   const align = t.layout === 'poem' && !doc.overrides?.align ? 'poem' : s.align;
-  const valign = t.layout === 'epigraph' || t.layout === 'chapter' ? 'top' : t.valign;
+  const valign = dots?.valign ?? (t.layout === 'epigraph' || t.layout === 'chapter' ? 'top' : t.valign);
   const block = placeLines(layout, { box, align, valign, lineHeight, space, extraHeight: extraHeight(size), optical: t.layout === 'block' ? 0.02 : 0 });
+
+  // Parola fantasma: dietro a tutto il testo.
+  const ghost = tokens.find((token) => (marks[token.index] ?? '').includes('g'));
+
+  if (dots) {
+    if (t.scene === 'puntini') snapToPixels(layout);
+    if (ghost) drawDotsGhost(ctx, s, dots, display[ghost.index]);
+    drawDotsBehind(ctx, s, dots, { layout, block, parts: showAuthor ? parts : null, align, lang });
+  }
 
   ctx.font = fontString(font, size, { italic: s.italic, weight: s.weight });
   const metrics = ctx.measureText('Hgjy');
@@ -532,9 +559,7 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
   if (t.decor.includes('folds')) drawFolds(ctx, rule, rand);
   if (t.decor.includes('postcard')) drawPostcardBack(ctx, rule, rand, { lang });
 
-  // Parola fantasma (dietro a tutto il testo).
-  const ghost = tokens.find((token) => (marks[token.index] ?? '').includes('g'));
-  if (ghost) drawGhostWord(ctx, display[ghost.index], { W, H, em, dark, fmt });
+  if (ghost && !dots) drawGhostWord(ctx, display[ghost.index], { W, H, em, dark, fmt });
 
   const hand = font.kind === 'hand';
   const typed = font.kind === 'type';
@@ -567,6 +592,7 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
   setSpacing(ctx, size * s.tracking);
   const mainFont = ctx.font;
   const lastIndex = tokens.length - 1;
+  const dotColor = dots && !dark ? ACCENT : ACCENT_DARK;
   const letterpress = t.decor.includes('letterpress');
   layout.lines.forEach((line, lineIndex) => {
     const slope = hand ? between(rand, -0.012, 0.012) : 0;
@@ -579,7 +605,7 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
       if (angle) ctx.rotate(angle);
       const blueDot = t.dot && word.index === lastIndex;
       if ((marks[word.index] ?? '').includes('b')) {
-        drawBoxWord(ctx, word.text, size, { style: t.boxStyle, mainFont, spacing: size * s.tracking, blueDot });
+        drawBoxWord(ctx, word.text, size, { style: t.boxStyle, mainFont, spacing: size * s.tracking, blueDot, dotColor, invert: t.over === 'accent' });
       } else if (typed) {
         drawTyped(ctx, word.text, size, s.ink, rand);
       } else {
@@ -590,7 +616,7 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
           ctx.fillText(word.text, 0, size * 0.025);
           ctx.restore();
         }
-        fillInk(ctx, word.text, 0, 0, blueDot);
+        fillInk(ctx, word.text, 0, 0, blueDot, dotColor);
       }
       ctx.restore();
     });
@@ -645,10 +671,13 @@ function drawText(ctx, s, page, sheet, contentArea, rand, { fmt, pageIndex, tota
   setSpacing(ctx, 0);
 
   // Autore.
-  if (showAuthor && nightAuthor) drawNightAuthor(ctx, s, parts, { block, box, sheet, em, align, fmt, lang });
+  if (dots) {
+    if (showAuthor) drawDotsAuthor(ctx, s, dots, parts, { block, box, align, pageIndex });
+    drawDotsDetails(ctx, s, dots, { pageIndex, total, doc, lang, parts, showAuthor });
+  } else if (showAuthor && nightAuthor) drawNightAuthor(ctx, s, parts, { block, box, sheet, em, align, fmt, lang });
   else if (showAuthor) drawAuthor(ctx, s, parts, { size, block, box, sheet, align, rand, gap: authorGap(size) });
 
-  drawDetails(ctx, s, { sheet, box, block, size, fmt, pageIndex, total, doc, lang, rand, parts, em });
+  if (!dots) drawDetails(ctx, s, { sheet, box, block, size, fmt, pageIndex, total, doc, lang, rand, parts, em });
 
   return placedWords.map((word) => ({
     index: word.index,

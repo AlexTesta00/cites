@@ -166,8 +166,8 @@ $dot = '<span class="text-blue-2">.</span>';
         <p class="max-w-[30em] text-lg font-light leading-normal text-soft"><?= te('how.2.text') ?></p>
         <div aria-hidden="true" class="flex h-[9.375rem] items-center pl-2 [perspective:900px]" data-mini-cards>
           <div class="mini-card h-[7.5rem] w-24 [transform:rotateY(-22deg)]" data-mini-card="classico"></div>
-          <div class="mini-card -ml-[22px] h-[7.5rem] w-24 shadow-[0_20px_40px_-14px_rgb(0_0_0/0.9),0_0_0_2px_var(--color-blue-2)] [transform:rotateY(-22deg)_translateZ(30px)]" data-mini-card="polvere"></div>
-          <div class="mini-card -ml-[22px] h-[7.5rem] w-24 [transform:rotateY(-22deg)]" data-mini-card="giorno"></div>
+          <div class="mini-card -ml-[22px] h-[7.5rem] w-24 shadow-[0_20px_40px_-14px_rgb(0_0_0/0.9),0_0_0_2px_var(--color-blue-2)] [transform:rotateY(-22deg)_translateZ(30px)]" data-mini-card="porcellana"></div>
+          <div class="mini-card -ml-[22px] h-[7.5rem] w-24 [transform:rotateY(-22deg)]" data-mini-card="polvere"></div>
         </div>
       </li>
       <li class="grid grid-cols-[repeat(auto-fit,minmax(min(18.75rem,100%),1fr))] items-center gap-x-14 gap-y-6 border-y border-line py-10" data-step>
