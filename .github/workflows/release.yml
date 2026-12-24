@@ -198,4 +198,24 @@ jobs:
           check /api/counter 200
           check /includes/bootstrap.php "403 404"
           check /storage/ratelimit.json "403 404"
+          # Un browser deve ricevere gli stili e gli script appena caricati, non copie rimaste nella CDN:
+          # stesso indirizzo scritto nella pagina, stessa compressione, contenuto uguale a quello pubblicato.
+          fresh() {
+            local base attempt
+            for attempt in 1 2 3 4 5; do
+              base=$(curl --silent --max-time 20 "${SITE_URL}/crea?controllo=${GITHUB_RUN_ID}-${attempt}" \
+                | grep -oE '/assets/v-[0-9a-f]+/' | head -n1 || true)
+              if [ -n "$base" ] && curl --silent --fail --compressed --max-time 20 "${SITE_URL}${base}$1" \
+                | cmp --silent - "public/assets/$1"; then
+                echo "${base}$1 → aggiornato"
+                return 0
+              fi
+              sleep 6
+            done
+            echo "::error title=Sito non a posto::$1 online non è quello appena pubblicato"
+            failed=1
+          }
+          for file in css/app.css js/home.js js/editor/main.js js/editor/state.js js/engine/render.js js/engine/templates.js; do
+            fresh "$file"
+          done
           exit "$failed"

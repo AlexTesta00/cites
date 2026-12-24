@@ -83,12 +83,37 @@ function page_url(string $page, ?string $lang = null): string
     return CITES_SITE_URL . page_path($page, $lang);
 }
 
-/** URL di un file in /assets con un parametro di versione per la cache. */
+/** Impronta di stili e script: cambia appena uno dei file cambia, anche se la versione resta la stessa. */
+function assets_fingerprint(string $root): string
+{
+    $lines = [];
+    foreach (['css', 'js', 'vendor'] as $folder) {
+        if (!is_dir($root . '/' . $folder)) {
+            continue;
+        }
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/' . $folder, FilesystemIterator::SKIP_DOTS));
+        foreach ($files as $file) {
+            try {
+                $lines[] = $file->getPathname() . '|' . $file->getMTime() . '|' . $file->getSize();
+            } catch (RuntimeException) {
+                // Il file è appena stato sostituito da una pubblicazione in corso: conta alla prossima richiesta.
+            }
+        }
+    }
+    sort($lines);
+    return substr(md5(implode("\n", $lines) . cites_version()), 0, 10);
+}
+
+/**
+ * URL di un file in /assets. L'impronta sta nel percorso (/assets/v-…/js/…, vedi .htaccess) e non in coda
+ * all'indirizzo, così la ereditano anche i moduli che gli script importano tra loro. Browser e CDN tengono le
+ * copie a lungo: con un indirizzo fisso servirebbero moduli vecchi insieme a quelli nuovi.
+ */
 function asset(string $path): string
 {
-    $file = CITES_PUBLIC . '/assets/' . ltrim($path, '/');
-    $stamp = is_file($file) ? substr(md5((string) filemtime($file) . cites_version()), 0, 10) : cites_version();
-    return '/assets/' . ltrim($path, '/') . '?v=' . $stamp;
+    static $stamp = null;
+    $stamp ??= assets_fingerprint(CITES_PUBLIC . '/assets');
+    return '/assets/v-' . $stamp . '/' . ltrim($path, '/');
 }
 
 /** Icone a tratto usate in tutto il sito (sempre decorative: aria-hidden). */

@@ -3,10 +3,11 @@
 declare(strict_types=1);
 
 /*
- * Test minimi del contatore, senza dipendenze: php tests/php/run.php
+ * Test minimi del contatore e degli indirizzi dei file, senza dipendenze: php tests/php/run.php
  */
 
 require __DIR__ . '/../../public/includes/Counter.php';
+require __DIR__ . '/../../public/includes/bootstrap.php';
 
 $failures = 0;
 $check = static function (string $name, bool $ok) use (&$failures): void {
@@ -58,6 +59,30 @@ $check('il nuovo segreto è valido', preg_match("/return '[0-9a-f]{64}';/", (str
 
 array_map('unlink', glob($dir . '/*') ?: []);
 rmdir($dir);
+
+echo 'Indirizzi di stili e script' . PHP_EOL;
+$url = asset('js/editor/main.js');
+$check('l’impronta sta nel percorso', preg_match('#^/assets/v-[0-9a-f]{10}/js/editor/main\.js$#', $url) === 1);
+$check('è la stessa per tutti i file', dirname($url, 3) === dirname(asset('js/home.js'), 2));
+$rule = preg_match('/^\s*RewriteRule (\S+assets\S+) assets\/\$1 \[L\]/m', (string) file_get_contents(CITES_PUBLIC . '/.htaccess'), $match) === 1 ? $match[1] : '(?!)';
+$check('.htaccess la riconosce e trova il file', preg_replace('#' . $rule . '#', 'assets/$1', ltrim($url, '/')) === 'assets/js/editor/main.js');
+
+$root = sys_get_temp_dir() . '/cites-assets-' . bin2hex(random_bytes(4));
+mkdir($root . '/js/engine', 0777, true);
+file_put_contents($root . '/js/main.js', "import './engine/a.js';");
+file_put_contents($root . '/js/engine/a.js', 'export const a = 1;');
+touch($root . '/js/engine/a.js', 1_800_000_000);
+clearstatcache();
+$before = assets_fingerprint($root);
+$check('resta uguale se non cambia niente', assets_fingerprint($root) === $before);
+touch($root . '/js/engine/a.js', 1_800_000_060);
+clearstatcache();
+$check('cambia se cambia un modulo interno', assets_fingerprint($root) !== $before);
+unlink($root . '/js/engine/a.js');
+unlink($root . '/js/main.js');
+rmdir($root . '/js/engine');
+rmdir($root . '/js');
+rmdir($root);
 
 if ($failures > 0) {
     echo PHP_EOL . $failures . ' test falliti' . PHP_EOL;

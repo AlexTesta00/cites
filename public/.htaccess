@@ -26,6 +26,9 @@ ErrorDocument 403 /404.php
   RewriteCond %{THE_REQUEST} \s/index\.php[\s?] [NC]
   RewriteRule ^ / [L,R=301]
 
+  # /assets/v-IMPRONTA/... è lo stesso file di /assets/...: l'impronta serve solo a non riusare copie vecchie
+  RewriteRule ^assets/v-[0-9a-f]+/(.+)$ assets/$1 [L]
+
   # Indirizzi senza .php
   RewriteRule ^crea/?$ crea.php [L,QSA]
   RewriteRule ^privacy/?$ privacy.php [L,QSA]

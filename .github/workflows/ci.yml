@@ -69,4 +69,7 @@ jobs:
           check /includes/bootstrap.php 404
           check /storage/index.html 404
           check /non-esiste 404
-          curl -s http://127.0.0.1:8080/ | grep -q 'assets/css/app.css' || { echo 'CSS non collegato'; exit 1; }
+          assets=$(curl -s http://127.0.0.1:8080/ | grep -oE '/assets/v-[0-9a-f]+/css/app\.css' | head -n1)
+          [ -n "$assets" ] || { echo 'CSS non collegato'; exit 1; }
+          check "$assets" 200
+          check "${assets%css/app.css}js/engine/templates.js" 200

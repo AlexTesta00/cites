@@ -57,6 +57,22 @@ if (preg_match('#^/(includes|storage)(/|$)#', $path) || preg_match('#/\.(?!well-
     return $notFound();
 }
 
+// Come in .htaccess: l'impronta nel percorso serve solo alla cache, il file è quello in /assets.
+if (preg_match('#^/assets/v-[0-9a-f]+/(.+)$#', $path, $match)) {
+    $types = ['css' => 'text/css', 'js' => 'text/javascript', 'json' => 'application/json', 'svg' => 'image/svg+xml', 'png' => 'image/png', 'woff2' => 'font/woff2'];
+    $type = $types[pathinfo($match[1], PATHINFO_EXTENSION)] ?? null;
+    $file = realpath($public . '/assets/' . $match[1]);
+    if ($type === null || $file === false || !is_file($file) || !str_starts_with($file, $public . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR)) {
+        return $notFound();
+    }
+    $sendHeaders();
+    header('Content-Type: ' . $type . (str_starts_with($type, 'text/') ? '; charset=utf-8' : ''));
+    header('Content-Length: ' . filesize($file));
+    header('Cache-Control: public, max-age=31536000, immutable');
+    readfile($file);
+    return true;
+}
+
 $key = $path === '/' ? '/' : rtrim($path, '/');
 if (isset($routes[$key])) {
     [$file, $query] = $routes[$key];
