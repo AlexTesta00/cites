@@ -5,8 +5,8 @@ declare(strict_types=1);
 /*
  * Contatore anonimo delle citazioni create.
  * Nessun dato personale: si salvano solo due totali. Per frenare gli abusi
- * RateLimiter tiene per al massimo un giorno un'impronta HMAC dell'IP con una
- * chiave che cambia ogni giorno. La chiave del giorno nasce da un segreto
+ * RateLimiter tiene, fino alla prima visita del giorno dopo, un'impronta HMAC dell'IP
+ * con una chiave che cambia ogni giorno. La chiave del giorno nasce da un segreto
  * salvato in secret.php e non finisce mai in ratelimit.json: se la cartella
  * restasse senza protezione (.htaccess assente), dal web si leggerebbero solo
  * impronte inutilizzabili, perché un file PHP chiesto dal browser non mostra nulla.
@@ -127,6 +127,38 @@ final class RateLimiter
                 fflush($handle);
             }
             return $allowed;
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
+    /**
+     * Cancella le impronte dei giorni passati. allow() riparte da zero solo quando qualcuno scarica: senza
+     * questa chiamata, fatta a ogni visita (api/visits.php), le ultime resterebbero sul server fino ad allora.
+     */
+    public function forgetPastDays(int $now): void
+    {
+        $file = $this->dir . '/ratelimit.json';
+        $today = gmdate('Y-m-d', $now);
+        // Se il file è stato scritto oggi non c'è niente da cancellare: di solito ci si ferma qui, senza aprirlo.
+        $written = is_file($file) ? filemtime($file) : false;
+        if ($written === false || gmdate('Y-m-d', $written) === $today) {
+            return;
+        }
+        $handle = fopen($file, 'r+');
+        if ($handle === false) {
+            return;
+        }
+        try {
+            flock($handle, LOCK_EX);
+            $state = json_decode((string) stream_get_contents($handle), true);
+            // Mentre si aspettava il blocco può essere arrivato il primo download di oggi: quello resta.
+            if (!is_array($state) || ($state['day'] ?? '') !== $today) {
+                ftruncate($handle, 0);
+                rewind($handle);
+                fwrite($handle, (string) json_encode(['day' => $today, 'hits' => []]));
+            }
         } finally {
             flock($handle, LOCK_UN);
             fclose($handle);

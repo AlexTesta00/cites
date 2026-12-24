@@ -57,6 +57,23 @@ file_put_contents($dir . '/secret.php', "<?php return 'rotto'");
 $check('un segreto rovinato viene rifatto', $limiter->allow('192.0.2.1', $later + 86400));
 $check('il nuovo segreto è valido', preg_match("/return '[0-9a-f]{64}';/", (string) file_get_contents($dir . '/secret.php')) === 1);
 
+$file = $dir . '/ratelimit.json';
+$hits = static fn (): array => json_decode((string) file_get_contents($file), true)['hits'];
+$day = $later + 5 * 86400;
+$limiter->allow('192.0.2.1', $day);
+touch($file, $day);
+$limiter->forgetPastDays($day + 60);
+$check('nello stesso giorno le impronte restano', count($hits()) === 1 && !$limiter->allow('192.0.2.1', $day + 1));
+$limiter->forgetPastDays($day + 86400);
+$check('alla prima visita del giorno dopo spariscono, senza aspettare un download', $hits() === []);
+$check('dopo la cancellazione il limite funziona ancora', $limiter->allow('192.0.2.1', $day + 86400) && !$limiter->allow('192.0.2.1', $day + 86401));
+touch($file, $day);
+$limiter->forgetPastDays($day + 86460);
+$check('un download arrivato nel frattempo non si perde', count($hits()) === 1);
+unlink($file);
+$limiter->forgetPastDays($day + 86400);
+$check('se non c’è niente da cancellare non crea il file', !is_file($file));
+
 array_map('unlink', glob($dir . '/*') ?: []);
 rmdir($dir);
 

@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 
 require dirname(__DIR__) . '/includes/bootstrap.php';
+require dirname(__DIR__) . '/includes/Counter.php';
 require dirname(__DIR__) . '/includes/Stats.php';
 
 header('Cache-Control: no-store');
@@ -33,6 +34,9 @@ if (function_exists('litespeed_finish_request')) {
 }
 
 try {
+    // Ogni visita, contata o no, fa anche scadere le impronte IP lasciate dal contatore nei giorni passati.
+    (new RateLimiter(CITES_STORAGE))->forgetPastDays(time());
+
     $catalogue = CITES_PUBLIC . '/includes/templates.json'; // scritto da npm run build
     $templates = is_file($catalogue) ? json_decode((string) file_get_contents($catalogue), true) : null;
     $event = StatsRequest::read($body, $_SERVER, is_array($templates) ? array_keys($templates) : []);
