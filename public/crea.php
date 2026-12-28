@@ -307,6 +307,7 @@ $optional = '<span class="font-medium normal-case tracking-normal text-faint">' 
 <?php
 render_account_dialog();
 render_pro_dialog($offer);
+render_withdraw_dialog();
 render_saved_dialog();
 ?>
 <script type="application/json" data-account><?= json_encode(account_state($account), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?></script>

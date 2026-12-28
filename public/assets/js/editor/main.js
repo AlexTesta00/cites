@@ -11,7 +11,7 @@ import { quotesFor } from '../engine/samples.js';
 import { FAMILIES, TEMPLATES, getTemplate, isFree, templateName } from '../engine/templates.js';
 import { autoMarks, remapMarks, smarten, tokenize } from '../engine/text.js';
 import { randomSeed } from '../engine/random.js';
-import { hasPro, initAccount, isSignedIn, openDialog, openPro, waitForPro } from './account.js';
+import { hasPro, initAccount, isSignedIn, openDialog, openPro, openWithdraw, waitForPro } from './account.js';
 import { imageUrls, isInAppBrowser } from './inapp.js';
 import { History, MAX_PAGES, createDoc, loadSaved, sanitizeDoc, save } from './state.js';
 import { decodeDoc, encodeDoc, shareUrl } from './share.js';
@@ -107,7 +107,7 @@ async function start() {
   if (format && FORMATS.some((item) => item.id === format)) loaded.format = format;
   if (!FORMATS.some((item) => item.id === loaded.format)) loaded.format = 'post';
   doc = loaded;
-  if (code || ['t', 'f', 'pro'].some((name) => params.has(name))) window.history.replaceState(null, '', window.location.pathname);
+  if (code || ['t', 'f', 'pro', 'recesso'].some((name) => params.has(name))) window.history.replaceState(null, '', window.location.pathname);
 
   initAccount(accountChanged);
   buildStatic();
@@ -118,7 +118,8 @@ async function start() {
   layoutStage();
   requestRender();
   scheduleThumbnails(60);
-  if (params.get('pro') === 'ok' && isSignedIn() && !hasPro()) waitForPro();
+  if (params.has('recesso')) openWithdraw();
+  else if (params.get('pro') === 'ok' && isSignedIn() && !hasPro()) waitForPro();
   else if (params.has('pro') && !hasPro()) openPro();
   else if (restored && isSignedIn()) toast(t('toast.restored'), { timeout: 3200 });
 

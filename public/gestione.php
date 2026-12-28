@@ -10,7 +10,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once __DIR__ . '/includes/layout.php';
 require_once __DIR__ . '/includes/session.php';
-require_once __DIR__ . '/includes/Mail.php';
+require_once __DIR__ . '/includes/PurchaseMail.php';
 
 header('Cache-Control: private, no-store');
 header('X-Robots-Tag: noindex, nofollow');
@@ -24,6 +24,7 @@ if ($account === null || !$account['owner']) {
 $settings = Settings::current();
 $accounts = accounts();
 $now = time();
+send_letters($now); // se un'email su un acquisto è rimasta indietro, questa è una buona occasione
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $action = $_POST['azione'] ?? '';
@@ -57,6 +58,7 @@ $message = $messages[is_string($_GET['esito'] ?? null) ? $_GET['esito'] : ''] ??
 $totals = $accounts->totals();
 $proUsers = $accounts->proUsers();
 $latest = $accounts->latestFree(30);
+$toRefund = $accounts->toRefund();
 $problems = $settings->problems(8);
 $missing = $settings->missingToSell();
 $mailReady = (new Mailer($settings->mail, $settings->dir))->isReady();
@@ -93,6 +95,21 @@ render_head([
     <p class="rounded-2xl border border-line-3 px-4 py-3 text-[0.9375rem] font-semibold" role="status"><?= e($message) ?></p>
     <?php endif; ?>
   </div>
+
+  <?php if ($toRefund !== []) : ?>
+  <section class="flex flex-col gap-4" aria-labelledby="rimborsi">
+    <h2 id="rimborsi" class="label">Da rimborsare</h2>
+    <p class="max-w-[36em] text-[0.9375rem] leading-[1.55] text-soft">Ci hanno ripensato e il loro Pro è già spento. Su Whop apri il pagamento e rimborsa tutto: quando Whop lo conferma spariscono da qui.</p>
+    <ul class="flex flex-col">
+      <?php foreach ($toRefund as $purchase) : ?>
+      <li class="border-t border-line py-3.5">
+        <p class="font-semibold wrap-anywhere"><?= $purchase['price'] === null ? '' : e(ProOffer::price((float) $purchase['price'], 'it')) . ' · ' ?><?= e((string) $purchase['payment']) ?></p>
+        <p class="text-xs leading-[1.6] text-muted wrap-anywhere">Entro <?= e(PurchaseMail::deadline((int) $purchase['withdrawn_at'], 'it')) ?> · recesso del <?= e($day($purchase['withdrawn_at'])) ?> · <?= e((string) ($purchase['email'] ?? 'account eliminato')) ?></p>
+      </li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+  <?php endif; ?>
 
   <form method="post" action="/gestione" class="flex flex-col gap-3">
     <label for="email" class="label">Dai il Pro a</label>

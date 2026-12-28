@@ -8,7 +8,9 @@ declare(strict_types=1);
  */
 
 const CITES_SITE_URL = 'https://cites.alextesta.space';
+const CITES_AUTHOR = 'Alex Testa';
 const CITES_AUTHOR_URL = 'https://alextesta.space';
+const CITES_EMAIL = 'alex.testa.dev@gmail.com';
 const CITES_TEMPLATE_COUNT = 60;
 // Quanti si possono usare con l'account gratuito (l'elenco è in assets/js/engine/templates.js).
 const CITES_FREE_COUNT = 13;
@@ -39,16 +41,21 @@ function cites_lang(): string
     return $lang;
 }
 
-/** Traduce una chiave sostituendo i segnaposto {nome}. */
+/** Traduce una chiave nella lingua della pagina, sostituendo i segnaposto {nome}. */
 function t(string $key, array $vars = []): string
 {
+    return translate(cites_lang(), $key, $vars);
+}
+
+/** Come t(), ma nella lingua indicata: serve alle email, che partono senza una pagina aperta. */
+function translate(string $lang, string $key, array $vars = []): string
+{
     static $dictionaries = [];
-    $lang = cites_lang();
     if (!isset($dictionaries[$lang])) {
         $dictionaries[$lang] = require __DIR__ . '/i18n/' . $lang . '.php';
     }
     $text = $dictionaries[$lang][$key] ?? $key;
-    $vars += ['n' => CITES_TEMPLATE_COUNT, 'free' => CITES_FREE_COUNT, 'more' => CITES_TEMPLATE_COUNT - CITES_FREE_COUNT];
+    $vars += ['n' => CITES_TEMPLATE_COUNT, 'free' => CITES_FREE_COUNT, 'more' => CITES_TEMPLATE_COUNT - CITES_FREE_COUNT, 'email' => CITES_EMAIL];
     foreach ($vars as $name => $value) {
         $text = str_replace('{' . $name . '}', (string) $value, $text);
     }
@@ -72,8 +79,8 @@ function page_path(string $page, ?string $lang = null): string
 {
     $lang ??= cites_lang();
     $paths = [
-        'it' => ['home' => '/', 'create' => '/crea', 'privacy' => '/privacy'],
-        'en' => ['home' => '/en/', 'create' => '/en/create', 'privacy' => '/en/privacy'],
+        'it' => ['home' => '/', 'create' => '/crea', 'privacy' => '/privacy', 'terms' => '/condizioni'],
+        'en' => ['home' => '/en/', 'create' => '/en/create', 'privacy' => '/en/privacy', 'terms' => '/en/terms'],
     ];
     return $paths[$lang][$page] ?? $paths[$lang]['home'];
 }

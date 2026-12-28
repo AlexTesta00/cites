@@ -39,7 +39,7 @@ function send_session_cookie(string $token, int $expires): void
  * L'account di chi ha aperto la pagina; null se non è entrato. Va chiamata prima di scrivere la pagina, perché può
  * rinnovare il cookie. Se l'archivio non risponde la pagina funziona lo stesso, come per chi non è entrato.
  *
- * @return array{id:int,email:string,pro:bool,owner:bool}|null
+ * @return array{id:int,email:string,pro:bool,owner:bool,purchase:array{id:string,at:int,until:int}|null}|null
  */
 function current_account(): ?array
 {
@@ -71,19 +71,26 @@ function current_account(): ?array
 
 /**
  * @param array<string,mixed> $user riga dell'archivio
- * @return array{id:int,email:string,pro:bool,owner:bool}
+ * @return array{id:int,email:string,pro:bool,owner:bool,purchase:array{id:string,at:int,until:int}|null}
  */
 function account_view(array $user): array
 {
     $owner = Settings::current()->isOwner((string) $user['email']);
-    // Chi gestisce il sito ha sempre il Pro.
-    return ['id' => (int) $user['id'], 'email' => (string) $user['email'], 'pro' => $owner || (int) $user['pro'] === 1, 'owner' => $owner];
+    $purchase = $user['payment'] === null ? null : accounts()->purchaseToWithdraw((int) $user['id'], time());
+    return [
+        'id' => (int) $user['id'],
+        'email' => (string) $user['email'],
+        'pro' => $owner || (int) $user['pro'] === 1, // chi gestisce il sito ha sempre il Pro
+        'owner' => $owner,
+        // L'acquisto da cui può ancora recedere, e fino a quando.
+        'purchase' => $purchase === null ? null : ['id' => (string) $purchase['payment'], 'at' => (int) $purchase['bought_at'], 'until' => ProOffer::lastDay((int) $purchase['bought_at'])],
+    ];
 }
 
 /**
  * Quello che la pagina può sapere dell'account. L'indirizzo di /gestione arriva solo a chi gestisce il sito.
  *
- * @param array{id:int,email:string,pro:bool,owner:bool}|null $account
+ * @param array{id:int,email:string,pro:bool,owner:bool,purchase:array{id:string,at:int,until:int}|null}|null $account
  * @return array<string,mixed>
  */
 function account_state(?array $account): array
@@ -91,7 +98,9 @@ function account_state(?array $account): array
     if ($account === null) {
         return ['signedIn' => false];
     }
-    return ['signedIn' => true, 'email' => $account['email'], 'pro' => $account['pro']] + ($account['owner'] ? ['manage' => '/gestione'] : []);
+    return ['signedIn' => true, 'email' => $account['email'], 'pro' => $account['pro']]
+        + ($account['purchase'] !== null ? ['purchase' => $account['purchase']] : [])
+        + ($account['owner'] ? ['manage' => '/gestione'] : []);
 }
 
 function sign_in(int $userId): void

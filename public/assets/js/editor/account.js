@@ -1,4 +1,4 @@
-// Account: accesso con il codice di sei cifre, menu dell'account e Pro. I riquadri sono scritti da includes/members.php.
+// Account: accesso con il codice di sei cifre, menu dell'account, Pro e recesso. I riquadri sono scritti da includes/members.php.
 
 import { $, $$, finePointer, toast } from '../app.js';
 import { lang, t } from '../i18n.js';
@@ -12,8 +12,8 @@ const CODE_LIFE = 30 * 60 * 1000;
 
 let account = { signedIn: false };
 let changed = () => {};
-// Chi ha premuto «Passa a Pro» prima di entrare: dopo l'accesso ritrova la finestra del Pro.
-let wantsPro = false;
+// Quello che si voleva fare prima di entrare, 'pro' o 'withdraw': dopo l'accesso si riprende da lì.
+let wanted = '';
 
 export const isSignedIn = () => account.signedIn === true;
 export const hasPro = () => account.pro === true;
@@ -85,7 +85,29 @@ export function openPro({ template = '', onPickFree = null } = {}) {
   openDialog('pro');
 }
 
+/** Il recesso, aperto dal menu dell'account o dalle condizioni di vendita. */
+export function openWithdraw() {
+  if (!isSignedIn()) {
+    toast(t('withdraw.signIn'), { timeout: 9000 });
+    signInFor('withdraw');
+    return;
+  }
+  const { purchase } = account;
+  if (!purchase) {
+    toast(t('withdraw.none'), { timeout: 9000 });
+    return;
+  }
+  $('[data-withdraw-contract]').textContent = t('withdraw.purchase', { id: purchase.id, day: day(purchase.at) });
+  $('[data-withdraw-receipt]').textContent = account.email;
+  $('[data-withdraw-form]').hidden = false;
+  $('[data-withdraw-done]').hidden = true;
+  openDialog('withdraw');
+}
+
 /* ---------- Stato della pagina ---------- */
+
+/** Un giorno in chiaro, in Italia: è lì che si contano i termini del recesso. Per le scadenze anche con il nome del giorno. */
+const day = (seconds, weekday) => new Date(seconds * 1000).toLocaleDateString(lang === 'en' ? 'en-GB' : 'it-IT', { weekday, day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Rome' });
 
 function update(next) {
   account = next;
@@ -96,6 +118,8 @@ function update(next) {
   const plan = $('[data-me-plan]');
   plan.textContent = hasPro() ? plan.dataset.pro : plan.dataset.free;
   $('[data-me-upgrade]').hidden = hasPro();
+  $$('[data-me-purchase], [data-me-refund]').forEach((node) => (node.hidden = !account.purchase));
+  if (account.purchase) $('[data-me-until]').textContent = t('withdraw.until', { day: day(account.purchase.until, 'long') });
   const manage = $('[data-me-manage]');
   manage.hidden = !account.manage;
   if (account.manage) manage.href = account.manage;
@@ -115,10 +139,16 @@ function setBusy(form, state) {
 }
 
 function showError(form, message = '') {
-  const note = $('[data-login-error]', form);
+  const note = $('[role="alert"]', form);
   note.textContent = message;
   note.hidden = !message;
   $('input', form).setAttribute('aria-invalid', String(Boolean(message)));
+}
+
+/** Porta al campo per entrare e ricorda che cosa riprendere dopo. */
+function signInFor(what) {
+  wanted = what;
+  $($('[data-login-email]').hidden ? '#login-code' : '#login-email').focus();
 }
 
 function initLogin() {
@@ -132,7 +162,7 @@ function initLogin() {
 
   const remember = (value) => {
     try {
-      if (value) sessionStorage.setItem(PENDING, JSON.stringify({ email: value, at: Date.now(), pro: wantsPro }));
+      if (value) sessionStorage.setItem(PENDING, JSON.stringify({ email: value, at: Date.now(), wanted }));
       else sessionStorage.removeItem(PENDING);
     } catch {
       /* niente ripresa dopo un ricaricamento */
@@ -208,9 +238,10 @@ function initLogin() {
     emailForm.hidden = false;
     codeForm.hidden = true;
     change(data);
-    if (wantsPro && !hasPro()) openPro();
+    if (wanted === 'withdraw') openWithdraw();
+    else if (wanted === 'pro' && !hasPro()) openPro();
     else toast(t(hasPro() ? 'in.hello.pro' : 'in.hello'));
-    wantsPro = false;
+    wanted = '';
   };
 
   emailForm.addEventListener('submit', async (event) => {
@@ -248,7 +279,7 @@ function initLogin() {
   try {
     const pending = JSON.parse(sessionStorage.getItem(PENDING) ?? 'null');
     if (pending?.email && Date.now() - pending.at < CODE_LIFE) {
-      wantsPro = pending.pro === true;
+      wanted ||= pending.wanted ?? '';
       askCode(pending.email, { focus: finePointer });
       countdown(Math.max(0, 45 - (Date.now() - pending.at) / 1000));
       return;
@@ -260,7 +291,7 @@ function initLogin() {
   if (finePointer) emailField.focus();
 }
 
-/* ---------- Menu dell'account e acquisto ---------- */
+/* ---------- Menu dell'account, acquisto e recesso ---------- */
 
 function initAccountMenu() {
   const dialog = $('[data-dialog="account"]');
@@ -284,21 +315,22 @@ function initAccountMenu() {
   $('[data-me-delete-no]').addEventListener('click', () => showConfirm(false));
   $('[data-me-delete-yes]').addEventListener('click', () => finish('delete', 'me.deleted'));
   $('[data-me-leave]').addEventListener('click', () => finish('leave', 'me.left'));
+  $('[data-me-withdraw]').addEventListener('click', openWithdraw);
   dialog.addEventListener('close', () => showConfirm(false));
 }
 
 function initPurchase() {
   const buy = $('[data-pro-buy]');
   if (!buy) return; // acquisto non ancora aperto
-  const note = $('[data-pro-note]');
+  const note = $('[data-pro-error]');
   buy.addEventListener('click', async () => {
     if (!isSignedIn()) {
       // Il Pro si lega a un'email: prima si entra.
-      wantsPro = true;
       $('[data-dialog="pro"]').close();
-      $($('[data-login-email]').hidden ? '#login-code' : '#login-email').focus();
+      signInFor('pro');
       return;
     }
+    note.hidden = true;
     buy.disabled = true;
     const data = await post(CHECKOUT, { lang });
     if (data.url) {
@@ -314,6 +346,40 @@ function initPurchase() {
       return;
     }
     note.textContent = explain(data);
+    note.hidden = false;
+  });
+}
+
+function initWithdraw() {
+  const form = $('[data-withdraw-form]');
+  const name = $('input', form);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (form.dataset.busy) return;
+    if (!name.value.trim()) {
+      showError(form, t('withdraw.error.name'));
+      name.focus();
+      return;
+    }
+    setBusy(form, true);
+    const { withdrawn, ...next } = await post(ACCOUNT, { do: 'withdraw', payment: account.purchase?.id, name: name.value });
+    setBusy(form, false);
+    if (!withdrawn) {
+      showError(form, next.error === 'closed' ? t('withdraw.error.closed') : explain(next));
+      return;
+    }
+    form.reset();
+    form.hidden = true;
+    $('[data-withdraw-result]').textContent = t('withdraw.done', { email: next.email, day: day(withdrawn.until, 'long') });
+    $('[data-withdraw-done]').hidden = false;
+    $('[data-withdraw-done] button').focus();
+    change(next);
+  });
+  name.addEventListener('input', () => showError(form));
+  $('[data-dialog="withdraw"]').addEventListener('close', () => showError(form));
+  // Quando si apre la tastiera del telefono restano visibili sia il campo sia la conferma.
+  window.visualViewport?.addEventListener('resize', () => {
+    if (document.activeElement === name) $('[type="submit"]', form).scrollIntoView({ block: 'end' });
   });
 }
 
@@ -336,4 +402,5 @@ export function initAccount(onChange) {
   initLogin();
   initAccountMenu();
   initPurchase();
+  initWithdraw();
 }

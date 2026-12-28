@@ -6,6 +6,7 @@ declare(strict_types=1);
  * GET  /api/account                                       -> chi è entrato
  * POST /api/account {"do": "code", "email", "lang"}       -> manda il codice di 6 cifre
  *                   {"do": "enter", "email", "code"}      -> controlla il codice e apre la sessione
+ *                   {"do": "withdraw", "payment", "name"} -> recede dall'acquisto del Pro
  *                   {"do": "leave"}                       -> esce
  *                   {"do": "delete"}                      -> cancella l'account
  *
@@ -15,7 +16,7 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/includes/bootstrap.php';
 require dirname(__DIR__) . '/includes/session.php';
 require dirname(__DIR__) . '/includes/api.php';
-require dirname(__DIR__) . '/includes/Mail.php';
+require dirname(__DIR__) . '/includes/PurchaseMail.php';
 
 api_start(['GET', 'POST']);
 
@@ -74,7 +75,27 @@ try {
                 api_reply(410, ['error' => 'expired']);
             }
             sign_in((int) $result['user']['id']);
-            api_reply(200, account_state(account_view($result['user'])));
+            api_answer(200, account_state(account_view($result['user'])));
+            send_letters($now);
+            break;
+
+        case 'withdraw':
+            $account = current_account();
+            if ($account === null) {
+                api_reply(401, ['error' => 'signed_out']);
+            }
+            $name = is_string($body['name'] ?? null) ? mb_substr(trim((string) preg_replace('/[\s\p{C}]+/u', ' ', $body['name'])), 0, 80) : '';
+            if ($name === '') {
+                api_reply(400, ['error' => 'name']);
+            }
+            $payment = is_string($body['payment'] ?? null) ? $body['payment'] : '';
+            if (!accounts()->withdraw($account['id'], $payment, $name, $now)) {
+                api_reply(409, ['error' => 'closed']);
+            }
+            $fresh = account_view((array) accounts()->userById($account['id']));
+            api_answer(200, account_state($fresh) + ['withdrawn' => ['at' => $now, 'until' => ProOffer::lastDay($now)]]);
+            send_letters($now);
+            break;
 
         case 'leave':
             sign_out();

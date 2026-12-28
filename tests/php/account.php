@@ -3,11 +3,11 @@
 declare(strict_types=1);
 
 /*
- * Account: codici, limiti, sessioni, Pro, posta e avvisi di Whop. Incluso da run.php, che fornisce $check.
+ * Account: codici, limiti, sessioni, Pro, posta, avvisi di Whop e recesso. Incluso da run.php, che fornisce $check.
  */
 
 require_once __DIR__ . '/../../public/includes/session.php';
-require_once __DIR__ . '/../../public/includes/Mail.php';
+require_once __DIR__ . '/../../public/includes/PurchaseMail.php';
 
 /** Una risposta HTTP finta per WhopCheckout. */
 $fakePost = static function (int $status, array $answer, ?array &$sent) : Closure {
@@ -94,7 +94,13 @@ $check('chi era dentro resta dentro', (int) $db->session($tokens[0], $now + 1)['
 $check('un codice già mandato vale ancora', $db->checkCode('anna@example.com', '042917', $now + 5)['status'] === 'ok');
 unset($db);
 $db = new Accounts($file);
-$check('riaprendolo non cambia più niente', $db->totals() === ['joined' => 2, 'pro' => 1, 'bought' => 0] && (int) (new PDO('sqlite:' . $file))->query('PRAGMA user_version')->fetchColumn() === 2);
+$check('riaprendolo non cambia più niente', $db->totals() === ['joined' => 2, 'pro' => 1, 'bought' => 0] && (int) (new PDO('sqlite:' . $file))->query('PRAGMA user_version')->fetchColumn() === 3);
+unset($db);
+$old = new PDO('sqlite:' . $file);
+$old->exec('DROP TABLE letters; DROP TABLE purchases; PRAGMA user_version = 2;');
+unset($old);
+$db = new Accounts($file);
+$check('dalla seconda versione si aggiungono gli acquisti e il resto non cambia', $db->totals() === ['joined' => 2, 'pro' => 1, 'bought' => 0] && $db->session($tokens[0], $now + 2) !== null && $db->toRefund() === [] && $db->buy('pay_1', 'anna@example.com', 9.99, 'it', $now, $now));
 unset($db);
 unlink($file);
 
@@ -165,12 +171,13 @@ echo 'Impostazioni' . PHP_EOL;
 $empty = Settings::from([], '/niente');
 $check('senza config.ini niente posta, proprietario o acquisto', $empty->mail['transport'] === 'off' && !$empty->canSell() && !$empty->isOwner(''));
 $check('così la posta non è pronta', !(new Mailer($empty->mail, '/niente'))->isReady());
-$whop = ['enabled' => 'si', 'api_key' => 'chiave', 'webhook_secret' => 'ws_prova', 'launch_variant' => 'plan_lancio', 'full_variant' => 'plan_pieno'];
+$whop = ['enabled' => 'si', 'seller' => 'Via Prova 1, 00100 Roma, tel. 06 000000', 'api_key' => 'chiave', 'webhook_secret' => 'ws_prova', 'launch_variant' => 'plan_lancio', 'full_variant' => 'plan_pieno'];
 $full = Settings::from(['owners' => ' Capo@Example.com, non valida, due@example.com', 'whop' => $whop], '/niente');
 $check('riconosce il proprietario', $full->owners === ['capo@example.com', 'due@example.com'] && $full->isOwner('capo@example.com'));
 $gmail = Settings::from(['owners' => 'mario.rossi@gmail.com'], '/niente');
 $check('anche se scrive il suo Gmail senza punti', $gmail->isOwner('mariorossi@gmail.com') && $gmail->isOwner('mario.rossi@gmail.com') && !$gmail->isOwner('mario.rosso@gmail.com') && !$gmail->isOwner('mariorossi@example.com'));
 $check('acquisto aperto solo se acceso e completo', $full->canSell() && !Settings::from(['whop' => ['enabled' => 'no'] + $whop], '/')->canSell() && !Settings::from(['whop' => ['webhook_secret' => ''] + $whop], '/')->canSell());
+$check('senza indirizzo e telefono di chi vende resta chiuso', Settings::from(['whop' => ['seller' => ''] + $whop], '/')->missingToSell() === ['seller'] && $full->seller() === 'Alex Testa, Via Prova 1, 00100 Roma, tel. 06 000000' && $empty->seller() === 'Alex Testa');
 $folder = sys_get_temp_dir() . '/cites-config-' . bin2hex(random_bytes(4));
 mkdir($folder);
 $odd = 'a;b#c$d{e}f!g&h|i"j\'k(l)=m\\n%o';
@@ -186,15 +193,15 @@ rmdir($folder);
 
 echo 'Whop: pagamento' . PHP_EOL;
 $sent = null;
-$page = (new WhopCheckout($full->whop, $fakePost(200, ['purchase_url' => 'https://whop.com/checkout/plan_lancio?session=ch_1'], $sent)))->create(7, 'plan_lancio', 'https://cites.alextesta.space/crea?pro=ok');
+$page = (new WhopCheckout($full->whop, $fakePost(200, ['purchase_url' => 'https://whop.com/checkout/plan_lancio?session=ch_1'], $sent)))->create(7, 'plan_lancio', 'https://cites.alextesta.space/crea?pro=ok', 'it');
 $check('crea la pagina di pagamento', $page === 'https://whop.com/checkout/plan_lancio?session=ch_1');
-$check('manda variante, ritorno e account', $sent === ['url' => 'https://api.whop.com/api/v1/checkout_configurations', 'body' => ['variant_id' => 'plan_lancio', 'redirect_url' => 'https://cites.alextesta.space/crea?pro=ok', 'metadata' => ['cites_user' => '7']], 'key' => 'chiave']);
+$check('manda variante, ritorno, account e lingua', $sent === ['url' => 'https://api.whop.com/api/v1/checkout_configurations', 'body' => ['variant_id' => 'plan_lancio', 'redirect_url' => 'https://cites.alextesta.space/crea?pro=ok', 'metadata' => ['cites_user' => '7', 'cites_lang' => 'it']], 'key' => 'chiave']);
 $sandbox = Settings::from(['whop' => ['sandbox' => 'si', 'account_id' => 'biz_1'] + $whop], '/')->whop;
-$page = (new WhopCheckout($sandbox, $fakePost(200, ['purchase_url' => '/checkout/plan_pieno'], $sent)))->create(7, 'plan_pieno', 'https://cites.alextesta.space/crea?pro=ok');
-$check('ambiente di prova', $page === 'https://sandbox.whop.com/checkout/plan_pieno' && str_starts_with($sent['url'], 'https://sandbox-api.whop.com/') && $sent['body']['account_id'] === 'biz_1');
+$page = (new WhopCheckout($sandbox, $fakePost(200, ['purchase_url' => '/checkout/plan_pieno'], $sent)))->create(7, 'plan_pieno', 'https://cites.alextesta.space/en/create?pro=ok', 'en');
+$check('ambiente di prova', $page === 'https://sandbox.whop.com/checkout/plan_pieno' && str_starts_with($sent['url'], 'https://sandbox-api.whop.com/') && $sent['body']['account_id'] === 'biz_1' && $sent['body']['metadata']['cites_lang'] === 'en');
 foreach ([[401, ['error' => ['message' => 'no']]], [200, ['purchase_url' => 'https://esempio.it/whop.com/']], [200, []]] as [$status, $answer]) {
     try {
-        (new WhopCheckout($full->whop, $fakePost($status, $answer, $sent)))->create(7, 'plan_pieno', '');
+        (new WhopCheckout($full->whop, $fakePost($status, $answer, $sent)))->create(7, 'plan_pieno', '', 'it');
         $check('risposta non valida respinta', false);
     } catch (RuntimeException $error) {
         $check('risposta non valida respinta', !str_contains($error->getMessage(), 'chiave'));
@@ -216,25 +223,28 @@ $check('senza segreto nelle impostazioni no', !WhopNotice::isAuthentic('', $id, 
 echo 'Whop: cosa cambia' . PHP_EOL;
 $db = new Accounts(':memory:');
 $anna = $db->checkCode('anna@example.com', $db->newCode('anna@example.com', $net, 90, $now)['code'], $now)['user'];
-$variants = ['plan_lancio', 'plan_pieno'];
+$variants = ['plan_lancio' => ProOffer::LAUNCH, 'plan_pieno' => ProOffer::FULL];
 $isPro = static fn (string $email): bool => (int) ($db->userByEmail($email)['pro'] ?? 0) === 1;
-$paid = ['type' => 'payment.succeeded', 'data' => ['id' => 'pay_1', 'variant_id' => 'plan_lancio', 'customer_email' => 'altra@example.com', 'metadata' => ['cites_user' => (string) $anna['id']]]];
-$check('il pagamento accende il Pro sull’account che ha comprato', WhopNotice::apply($db, $paid, $variants, $now) === 'given' && $isPro('anna@example.com') && $db->userByEmail('altra@example.com') === null && $db->totals()['bought'] === 1);
+$paid = static fn (string $payment): array => ['type' => 'payment.succeeded', 'data' => ['id' => $payment, 'variant_id' => 'plan_lancio', 'customer_email' => 'altra@example.com', 'metadata' => ['cites_user' => (string) $anna['id']]]];
+$check('il pagamento accende il Pro sull’account che ha comprato', WhopNotice::apply($db, $paid('pay_1'), $variants, $now) === 'given' && $isPro('anna@example.com') && $db->userByEmail('altra@example.com') === null && $db->totals()['bought'] === 1);
 $refund = static fn (string $status, float $amount, string $payment = 'pay_1'): array => ['type' => 'refund.updated', 'data' => ['status' => $status, 'amount' => $amount, 'payment' => ['id' => $payment, 'total' => 9.99]]];
 $check('rimborso in corso o parziale: il Pro resta', WhopNotice::apply($db, $refund('pending', 9.99), $variants, $now) === 'ignored' && WhopNotice::apply($db, $refund('succeeded', 3), $variants, $now) === 'ignored' && $isPro('anna@example.com'));
 $check('rimborso intero: il Pro finisce', WhopNotice::apply($db, $refund('succeeded', 9.99), $variants, $now) === 'taken' && !$isPro('anna@example.com'));
-WhopNotice::apply($db, $paid, $variants, $now);
+$check('l’avviso di quel pagamento, se torna, non lo riaccende', WhopNotice::apply($db, $paid('pay_1'), $variants, $now) === 'ignored' && !$isPro('anna@example.com'));
+WhopNotice::apply($db, $paid('pay_1b'), $variants, $now);
 // Dalle versioni più recenti il rimborso porta solo il codice del pagamento, e gli importi sono oggetti.
-$native = static fn (string $amount): array => ['type' => 'refund.created', 'data' => ['status' => 'succeeded', 'payment_id' => 'pay_1', 'amount' => ['amount' => $amount, 'currency' => 'eur', 'decimals' => 2]]];
+$native = static fn (string $amount): array => ['type' => 'refund.created', 'data' => ['status' => 'succeeded', 'payment_id' => 'pay_1b', 'amount' => ['amount' => $amount, 'currency' => 'eur', 'decimals' => 2]]];
 $check('rimborso nel formato nuovo, parziale: il Pro resta', WhopNotice::apply($db, $native('3.00'), $variants, $now) === 'ignored' && $isPro('anna@example.com'));
 $check('rimborso nel formato nuovo, intero: il Pro finisce', WhopNotice::apply($db, $native('9.99'), $variants, $now) === 'taken' && !$isPro('anna@example.com'));
-WhopNotice::apply($db, $paid, $variants, $now);
-$dispute = ['type' => 'dispute.created', 'data' => ['inquiry' => false, 'status' => 'needs_response', 'payment' => ['id' => 'pay_1']]];
-$check('una richiesta di informazioni non toglie il Pro', WhopNotice::apply($db, ['type' => 'dispute.created', 'data' => ['inquiry' => true, 'payment' => ['id' => 'pay_1']]], $variants, $now) === 'ignored' && $isPro('anna@example.com'));
+WhopNotice::apply($db, $paid('pay_1c'), $variants, $now);
+$dispute = ['type' => 'dispute.created', 'data' => ['inquiry' => false, 'status' => 'needs_response', 'payment' => ['id' => 'pay_1c']]];
+$check('una richiesta di informazioni non toglie il Pro', WhopNotice::apply($db, ['type' => 'dispute.created', 'data' => ['inquiry' => true, 'payment' => ['id' => 'pay_1c']]], $variants, $now) === 'ignored' && $isPro('anna@example.com'));
 $check('una contestazione sì', WhopNotice::apply($db, $dispute, $variants, $now) === 'taken' && !$isPro('anna@example.com'));
-$check('se viene vinta il Pro torna', WhopNotice::apply($db, ['type' => 'dispute.updated', 'data' => ['status' => 'won', 'payment' => ['id' => 'pay_1']]], $variants, $now) === 'returned' && $isPro('anna@example.com'));
+$check('se viene vinta il Pro torna', WhopNotice::apply($db, ['type' => 'dispute.updated', 'data' => ['status' => 'won', 'payment' => ['id' => 'pay_1c']]], $variants, $now) === 'returned' && $isPro('anna@example.com'));
 $direct = ['type' => 'payment.succeeded', 'data' => ['id' => 'pay_2', 'variant_id' => 'plan_pieno', 'customer_email' => 'Bruno@Example.com', 'metadata' => null]];
-$check('chi compra direttamente su Whop ha il Pro sulla sua email', WhopNotice::apply($db, $direct, $variants, $now) === 'given' && $isPro('bruno@example.com'));
+$check('chi compra direttamente su Whop ha il Pro sulla sua email', WhopNotice::apply($db, $direct, $variants, $now) === 'given' && $isPro('bruno@example.com') && $db->pricePaid('pay_2') === ProOffer::FULL);
+$partial = ['type' => 'refund.created', 'data' => ['status' => 'succeeded', 'payment_id' => 'pay_2', 'amount' => ['amount' => '9.99', 'currency' => 'eur', 'decimals' => 2]]];
+$check('un rimborso si confronta con quello che è stato pagato davvero', WhopNotice::apply($db, $partial, $variants, $now) === 'ignored' && $isPro('bruno@example.com'));
 $other = ['type' => 'payment.succeeded', 'data' => ['id' => 'pay_3', 'variant_id' => 'plan_altro', 'customer_email' => 'carla@example.com', 'metadata' => null]];
 $check('un altro prodotto venduto su Whop non dà niente', WhopNotice::apply($db, $other, $variants, $now) === 'ignored' && !$isPro('carla@example.com'));
 $check('un avviso sconosciuto o vuoto non fa danni', WhopNotice::apply($db, [], $variants, $now) === 'ignored' && WhopNotice::apply($db, ['type' => 'payout.created', 'data' => ['id' => 'x']], $variants, $now) === 'ignored');
@@ -250,6 +260,73 @@ try {
 } catch (RuntimeException) {
 }
 $check('se qualcosa va storto si può riprovare', $db->once('msg_2', $now, $work) && $count === 2);
+
+echo 'Recesso' . PHP_EOL;
+$rome = static fn (string $when): int => (new DateTimeImmutable($when, new DateTimeZone('Europe/Rome')))->getTimestamp();
+$check('quattordici giorni, senza contare quello dell’acquisto', ProOffer::lastDay($rome('2026-12-29 00:05')) === $rome('2027-01-12 23:59:59') && ProOffer::lastDay($rome('2026-12-29 23:55')) === $rome('2027-01-12 23:59:59'));
+$check('se finiscono di sabato o domenica si arriva a lunedì', ProOffer::lastDay($rome('2027-01-02 12:00')) === $rome('2027-01-18 23:59:59') && ProOffer::lastDay($rome('2027-01-03 12:00')) === $rome('2027-01-18 23:59:59'));
+$check('l’ora legale non sposta il giorno', ProOffer::lastDay($rome('2027-03-16 23:30')) === $rome('2027-03-30 23:59:59'));
+
+$db = new Accounts(':memory:');
+$anna = $db->checkCode('anna@example.com', $db->newCode('anna@example.com', $net, 90, $now)['code'], $now)['user'];
+$bruno = $db->checkCode('bruno@example.com', $db->newCode('bruno@example.com', $net, 90, $now)['code'], $now)['user'];
+[$a, $b] = [(int) $anna['id'], (int) $bruno['id']];
+$bought = $rome('2026-12-29 21:10');
+$event = ['type' => 'payment.succeeded', 'data' => ['id' => 'pay_9', 'variant_id' => 'plan_lancio', 'currency' => 'eur', 'total' => ['amount' => '9.99', 'currency' => 'eur', 'decimals' => 2], 'paid_at' => gmdate('Y-m-d\TH:i:s.000\Z', $bought), 'metadata' => ['cites_user' => (string) $a, 'cites_lang' => 'en']]];
+WhopNotice::apply($db, $event, $variants, $bought + 4000);
+$purchase = $db->purchaseToWithdraw($a, $bought + 4000);
+$check('dell’acquisto restano numero, prezzo, lingua e ora del pagamento', $purchase !== null && [$purchase['payment'], (float) $purchase['price'], $purchase['lang'], (int) $purchase['bought_at']] === ['pay_9', 9.99, 'en', $bought]);
+$end = ProOffer::lastDay($bought);
+$check('si può recedere fino all’ultimo giorno, e il sito ne lascia tre in più', $db->purchaseToWithdraw($a, $end) !== null && $db->purchaseToWithdraw($a, $end + 3 * 86400) !== null && $db->purchaseToWithdraw($a, $end + 3 * 86400 + 1) === null);
+$check('solo dal proprio acquisto', $db->purchaseToWithdraw($b, $bought) === null && !$db->withdraw($b, 'pay_9', 'Bruno', $bought) && !$db->withdraw($a, 'pay_altro', 'Anna', $bought) && $db->toRefund() === []);
+$letter = $db->nextLetter($bought);
+$check('dopo l’acquisto parte la conferma', $letter !== null && $letter['kind'] === 'bought' && $letter['email'] === 'anna@example.com' && $letter['payment'] === 'pay_9');
+$check('mentre qualcuno la manda gli altri non la vedono', $db->nextLetter($bought + 60) === null);
+$again = $db->nextLetter($bought + 300);
+$check('se non è partita si riprova, sempre meno spesso', $again !== null && $again['id'] === $letter['id'] && $db->nextLetter($bought + 300 + 1199) === null && $db->nextLetter($bought + 300 + 1200) !== null);
+$before = $db->sentToday($bought + 1600);
+$db->letterSent((int) $again['id'], $bought + 1600);
+$check('partita una volta non riparte, e conta tra le email di oggi', $db->nextLetter($bought + 5 * 86400) === null && $db->sentToday($bought + 1600) === $before + 1);
+$at = $rome('2027-01-05 18:42');
+$check('il recesso spegne subito il Pro', $db->withdraw($a, 'pay_9', 'Anna <b>Rossi</b>', $at) && (int) $db->userById($a)['pro'] === 0 && $db->purchaseToWithdraw($a, $at) === null);
+$check('ripeterlo non cambia niente', !$db->withdraw($a, 'pay_9', 'Anna Rossi', $at + 5) && count($db->toRefund()) === 1 && (int) $db->toRefund()[0]['withdrawn_at'] === $at);
+$letters = [$db->nextLetter($at), $db->nextLetter($at), $db->nextLetter($at)];
+$check('partono la ricevuta e l’avviso di rimborso', array_column(array_filter($letters), 'kind') === ['withdrawn', 'refund']);
+$check('una contestazione vinta non ridà il Pro a chi ha già receduto', WhopNotice::apply($db, ['type' => 'dispute.updated', 'data' => ['status' => 'won', 'payment' => ['id' => 'pay_9']]], $variants, $at + 10) === 'ignored' && (int) $db->userById($a)['pro'] === 0);
+$tried = [];
+for ($time = $at + 60; $time < $at + 4 * 86400; $time += 60) {
+    while (($next = $db->nextLetter($time)) !== null) {
+        $tried[$next['kind']][] = $time - $at;
+    }
+}
+$check('sei tentativi a testa, l’ultimo il giorno dopo', array_map(count(...), $tried) === ['withdrawn' => 5, 'refund' => 5] && $tried['refund'][4] > 86400 && $tried['refund'][4] < 2 * 86400);
+$db->deleteUser($a);
+$left = $db->toRefund();
+$check('cancellandosi resta solo il rimborso da fare, senza email', count($left) === 1 && $left[0]['payment'] === 'pay_9' && $left[0]['email'] === null && $left[0]['user_id'] === null);
+$back = ['type' => 'refund.updated', 'data' => ['status' => 'succeeded', 'payment_id' => 'pay_9', 'amount' => ['amount' => '9.99', 'currency' => 'eur', 'decimals' => 2]]];
+$check('arrivato il rimborso non resta niente', WhopNotice::apply($db, $back, $variants, $at + 86400) === 'taken' && $db->toRefund() === [] && $db->pricePaid('pay_9') === null);
+WhopNotice::apply($db, ['data' => ['id' => 'pay_10', 'metadata' => ['cites_user' => (string) $b]] + $event['data']] + $event, $variants, $bought);
+$db->deleteUser($b);
+$check('chi si cancella senza recedere non lascia né acquisto né email', $db->pricePaid('pay_10') === null && $db->nextLetter($bought + 9999) === null);
+
+echo 'Email sugli acquisti' . PHP_EOL;
+foreach (['it' => ['9,99', '29 dicembre 2026', 'martedì 12 gennaio 2027', '5 gennaio 2027 alle 18:42, ora italiana', 'martedì 19 gennaio 2027', 'Conferma recesso'], 'en' => ['€9.99', '29 December 2026', 'Tuesday 12 January 2027', '5 January 2027 at 18:42, Italian time', 'Tuesday 19 January 2027', 'Confirm withdrawal']] as $lang => [$price, $day, $until, $received, $refundBy, $button]) {
+    $row = ['kind' => 'bought', 'lang' => $lang, 'name' => 'Anna <b>Rossi</b>', 'withdrawn_at' => $at] + (array) $letter;
+    $mail = PurchaseMail::compose($row, $full->seller());
+    $parts = [$price, $day, $until, 'pay_9', 'anna@example.com', 'Via Prova 1', CITES_EMAIL, $button];
+    foreach (ProOffer::TERMS as $section) {
+        array_push($parts, translate($lang, "terms.$section.title"), ...explode("\n", translate($lang, "terms.$section.text", ['seller' => $full->seller()])));
+    }
+    $html = html_entity_decode((string) preg_replace('/<[^>]+>/', '', $mail['html']), ENT_QUOTES | ENT_HTML5);
+    $absent = array_filter($parts, static fn (string $part): bool => mb_stripos($mail['text'], $part) === false || !str_contains($html, $part));
+    $check("la conferma ($lang) dice cosa, quanto, chi vende, fino a quando ripensarci e tutte le condizioni" . ($absent === [] ? '' : ': manca ' . implode(' | ', $absent)), $absent === []);
+    $receipt = PurchaseMail::compose(['kind' => 'withdrawn'] + $row, $full->seller());
+    $absent = array_filter(['Anna <b>Rossi</b>', 'pay_9', $day, 'anna@example.com', $received, $refundBy, $price], static fn (string $part): bool => !str_contains($receipt['text'], $part));
+    $check("la ricevuta ($lang) dice chi, da cosa, giorno e ora, ed entro quando torna il denaro" . ($absent === [] ? '' : ': manca ' . implode(' | ', $absent)), $absent === []);
+    $check("il nome ($lang) resta testo e nessuna email ha link", str_contains($receipt['html'], 'Anna &lt;b&gt;Rossi&lt;/b&gt;') && !str_contains($mail['html'] . $receipt['html'], 'href') && !str_contains($mail['text'] . $receipt['text'], '://') && preg_match('/\{\w+\}|\b(?:mail|terms)\.[a-z]/', $mail['text'] . $receipt['text']) === 0);
+}
+$notice = PurchaseMail::compose(['kind' => 'refund', 'email' => null, 'price' => null, 'withdrawn_at' => $at] + $row, '');
+$check('l’avviso di rimborso funziona anche se l’account o il prezzo non ci sono più', str_contains($notice['text'], 'pay_9') && str_contains($notice['text'], 'Entro: martedì 19 gennaio 2027') && str_contains($notice['text'], 'Account: eliminato') && !str_contains($notice['text'], 'Da rimborsare:'));
 
 echo 'Posta' . PHP_EOL;
 $message = LoginMail::compose('042917', 'it', 10);
@@ -283,7 +360,13 @@ foreach (['gestione' => 'gestione.php', 'api/account' => 'api/account.php', 'api
     $check("/$path funziona online e in locale", str_contains($rules, "RewriteRule ^$path/?$ $target [L,QSA]") && str_contains($router, "'/$path' => ['$target', []]") && is_file(CITES_PUBLIC . '/' . $target));
     $check("/$path non resta in nessuna cache", preg_match('/<FilesMatch "\^\(([a-z|]+)\)\\\\\.php\$">\s+Header set Cache-Control "private, no-store"/', $rules, $match) === 1 && in_array(basename($target, '.php'), explode('|', $match[1]), true));
 }
+foreach (['it', 'en'] as $lang) {
+    foreach (['create', 'privacy', 'terms'] as $page) {
+        $path = ltrim(page_path($page, $lang), '/');
+        $check("/$path funziona online e in locale", preg_match('#RewriteRule \^' . $path . '/\?\$ (\w+\.php)#', $rules, $match) === 1 && is_file(CITES_PUBLIC . '/' . $match[1]) && preg_match("#'/$path' => \['" . preg_quote($match[1], '#') . "'#", $router) === 1);
+    }
+}
 $check('gli account stanno fuori dal sito', !str_starts_with((new ReflectionMethod(Settings::class, 'defaultDir'))->invoke(null), CITES_PUBLIC));
 $check('e fuori da git', str_contains((string) file_get_contents(dirname(CITES_PUBLIC) . '/.gitignore'), "\ndata/\n"));
 $example = Settings::from((array) parse_ini_file(dirname(CITES_PUBLIC) . '/dev/config.example.ini', true, INI_SCANNER_RAW), '/');
-$check('il modello delle impostazioni è valido e senza segreti', $example->owners === [] && $example->mail['transport'] === 'smtp' && $example->mail['password'] === '' && $example->whop['api_key'] === '' && $example->whop['webhook_secret'] === '' && !$example->canSell());
+$check('il modello delle impostazioni è valido e senza segreti', $example->owners === [] && $example->mail['transport'] === 'smtp' && $example->mail['password'] === '' && $example->whop['api_key'] === '' && $example->whop['webhook_secret'] === '' && $example->whop['seller'] === '' && !$example->canSell());

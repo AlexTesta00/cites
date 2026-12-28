@@ -17,6 +17,10 @@ final class ProOffer
     /** Il prezzo di lancio vale per i primi cento, e comunque non oltre il 31 gennaio 2027. */
     public const LAUNCH_SEATS = 100;
     public const LAUNCH_ENDS = '2027-02-01T00:00:00+01:00';
+    /** Giorni per ripensarci e per rimborsare chi ci ripensa (Codice del consumo, artt. 52 e 56). */
+    public const WITHDRAW_DAYS = 14;
+    /** I capitoli delle condizioni di vendita, nell'ordine in cui si leggono. */
+    public const TERMS = ['seller', 'what', 'price', 'withdraw', 'form', 'guarantee', 'minor', 'law'];
 
     public static function isLaunch(int $bought, int $now): bool
     {
@@ -26,6 +30,25 @@ final class ProOffer
     public static function price(float $amount, string $lang): string
     {
         return $lang === 'en' ? '€' . number_format($amount, 2, '.', '') : number_format($amount, 2, ',', '') . "\u{00A0}€"; // spazio che non va a capo
+    }
+
+    /**
+     * Fine dell'ultimo giorno utile, in Italia: quattordici giorni dopo quello indicato, che non conta. Se cade nel fine
+     * settimana si arriva al lunedì.
+     */
+    public static function lastDay(int $from): int
+    {
+        $day = (new DateTimeImmutable('@' . $from))->setTimezone(new DateTimeZone('Europe/Rome'))->modify('+' . self::WITHDRAW_DAYS . ' days');
+        while ((int) $day->format('N') > 5) {
+            $day = $day->modify('+1 day');
+        }
+        return $day->setTime(23, 59, 59)->getTimestamp();
+    }
+
+    /** Il sito accetta il recesso per tre giorni in più: se l'ultimo è festivo la legge lo sposta in avanti. */
+    public static function canWithdraw(int $boughtAt, int $now): bool
+    {
+        return $now <= self::lastDay($boughtAt) + 3 * 86400;
     }
 }
 
@@ -44,13 +67,13 @@ final class WhopCheckout
     }
 
     /** @return string indirizzo della pagina di pagamento, su whop.com */
-    public function create(int $userId, string $variant, string $returnUrl): string
+    public function create(int $userId, string $variant, string $returnUrl, string $lang): string
     {
         $body = [
             'variant_id' => $variant,
             'redirect_url' => $returnUrl,
-            // Torna indietro nell'avviso di pagamento: dice a quale account dare il Pro.
-            'metadata' => ['cites_user' => (string) $userId],
+            // Tornano indietro nell'avviso di pagamento: a quale account dare il Pro e in che lingua scrivergli.
+            'metadata' => ['cites_user' => (string) $userId, 'cites_lang' => $lang],
         ];
         if ($this->whop['account_id'] !== '') {
             $body['account_id'] = $this->whop['account_id'];
@@ -120,15 +143,15 @@ final class WhopNotice
      * Applica un avviso già controllato.
      *
      * @param array<string,mixed> $event
-     * @param list<string> $variants i prodotti di Whop che danno il Pro
+     * @param array<string,float> $prices le varianti di Whop che danno il Pro, con il loro prezzo
      * @return string cosa è stato fatto: given, taken, returned oppure ignored
      */
-    public static function apply(Accounts $accounts, array $event, array $variants, int $now): string
+    public static function apply(Accounts $accounts, array $event, array $prices, int $now): string
     {
         $type = $event['type'] ?? '';
         $data = is_array($event['data'] ?? null) ? $event['data'] : [];
         if ($type === 'payment.succeeded') {
-            return self::paid($accounts, $data, $variants, $now);
+            return self::paid($accounts, $data, $prices, $now);
         }
         // Il pagamento arriva intero o come solo codice: dipende dalla versione scelta per il webhook.
         $payment = $data['payment']['id'] ?? $data['payment_id'] ?? '';
@@ -136,7 +159,7 @@ final class WhopNotice
             return 'ignored';
         }
         if ($type === 'refund.created' || $type === 'refund.updated') {
-            return ($data['status'] ?? '') === 'succeeded' && self::isWhole($data) && $accounts->takeProByPayment($payment) ? 'taken' : 'ignored';
+            return ($data['status'] ?? '') === 'succeeded' && self::isWhole($data, $accounts->pricePaid($payment)) && $accounts->refund($payment, $now) ? 'taken' : 'ignored';
         }
         if ($type === 'dispute.created') {
             return ($data['inquiry'] ?? false) !== true && $accounts->takeProByPayment($payment) ? 'taken' : 'ignored';
@@ -149,14 +172,15 @@ final class WhopNotice
 
     /**
      * Un rimborso parziale lascia il Pro. Vale come intero da nove decimi del prezzo in su: l'importo può essere
-     * convertito in un'altra valuta, e il totale pagato non c'è sempre.
+     * convertito in un'altra valuta.
      *
      * @param array<string,mixed> $refund
+     * @param float|null $price quanto risulta pagato: nell'avviso il totale non c'è sempre
      */
-    private static function isWhole(array $refund): bool
+    private static function isWhole(array $refund, ?float $price): bool
     {
         $amount = self::amount($refund['amount'] ?? null);
-        $paid = self::amount($refund['payment']['total'] ?? null) ?? ProOffer::LAUNCH;
+        $paid = self::amount($refund['payment']['total'] ?? null) ?? $price ?? ProOffer::LAUNCH;
         return $amount === null || $amount >= $paid * 0.9;
     }
 
@@ -169,24 +193,28 @@ final class WhopNotice
 
     /**
      * @param array<string,mixed> $data
-     * @param list<string> $variants
+     * @param array<string,float> $prices
      */
-    private static function paid(Accounts $accounts, array $data, array $variants, int $now): string
+    private static function paid(Accounts $accounts, array $data, array $prices, int $now): string
     {
-        $payment = is_string($data['id'] ?? null) && $data['id'] !== '' ? $data['id'] : null;
+        $payment = $data['id'] ?? '';
+        $variant = is_string($data['variant_id'] ?? null) ? $data['variant_id'] : '';
         $userId = $data['metadata']['cites_user'] ?? null;
         $user = is_numeric($userId) ? $accounts->userById((int) $userId) : null;
         $email = $user['email'] ?? null;
         if ($email === null) {
             // Comprato direttamente su Whop, oppure l'account è stato cancellato nel frattempo: vale l'email del pagamento.
-            $isOurs = $userId !== null || in_array($data['variant_id'] ?? '', $variants, true);
+            $isOurs = $userId !== null || isset($prices[$variant]);
             $buyer = $data['customer_email'] ?? $data['user']['email'] ?? '';
             $email = $isOurs && is_string($buyer) ? Accounts::normalizeEmail($buyer) : null;
         }
-        if ($email === null) {
+        if ($email === null || !is_string($payment) || $payment === '') {
             return 'ignored';
         }
-        $accounts->givePro($email, 'whop', $payment, $now);
-        return 'given';
+        $isEuro = strtolower((string) ($data['currency'] ?? 'eur')) === 'eur';
+        $price = ($isEuro ? self::amount($data['total'] ?? null) : null) ?? $prices[$variant] ?? null;
+        $paidAt = is_string($data['paid_at'] ?? null) ? strtotime($data['paid_at']) : false;
+        $lang = ($data['metadata']['cites_lang'] ?? '') === 'en' ? 'en' : 'it';
+        return $accounts->buy($payment, $email, $price, $lang, min($paidAt ?: $now, $now), $now) ? 'given' : 'ignored';
     }
 }

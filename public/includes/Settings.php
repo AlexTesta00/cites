@@ -17,7 +17,7 @@ final class Settings
         public readonly array $owners,
         /** @var array{transport:string,host:string,port:int,secure:string,user:string,password:string,from:string,name:string,daily_max:int} */
         public readonly array $mail,
-        /** @var array{enabled:bool,sandbox:bool,api_key:string,account_id:string,webhook_secret:string,launch_variant:string,full_variant:string} */
+        /** @var array{enabled:bool,sandbox:bool,seller:string,api_key:string,account_id:string,webhook_secret:string,launch_variant:string,full_variant:string} */
         public readonly array $whop,
     ) {
     }
@@ -67,6 +67,7 @@ final class Settings
             [
                 'enabled' => $isOn('enabled'),
                 'sandbox' => $isOn('sandbox'),
+                'seller' => $text($whop, 'seller'),
                 'api_key' => $text($whop, 'api_key'),
                 'account_id' => $text($whop, 'account_id'),
                 'webhook_secret' => $text($whop, 'webhook_secret'),
@@ -90,8 +91,14 @@ final class Settings
     /** @return list<string> voci di config.ini ancora da compilare per aprire l'acquisto */
     public function missingToSell(): array
     {
-        $empty = array_filter(['api_key', 'webhook_secret', 'full_variant'], fn (string $key): bool => $this->whop[$key] === '');
+        $empty = array_filter(['seller', 'api_key', 'webhook_secret', 'full_variant'], fn (string $key): bool => $this->whop[$key] === '');
         return [...array_values($empty), ...($this->whop['enabled'] ? [] : ['enabled'])];
+    }
+
+    /** Chi vende il Pro, con indirizzo e telefono: la legge vuole che si leggano prima di comprare. */
+    public function seller(): string
+    {
+        return implode(', ', array_filter([CITES_AUTHOR, $this->whop['seller']]));
     }
 
     /**

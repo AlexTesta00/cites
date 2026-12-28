@@ -32,10 +32,12 @@ ErrorDocument 403 /404.php
   # Indirizzi senza .php
   RewriteRule ^crea/?$ crea.php [L,QSA]
   RewriteRule ^privacy/?$ privacy.php [L,QSA]
+  RewriteRule ^condizioni/?$ condizioni.php [L,QSA]
   RewriteRule ^gestione/?$ gestione.php [L,QSA]
   RewriteRule ^en/?$ index.php?lang=en [L,QSA]
   RewriteRule ^en/create/?$ crea.php?lang=en [L,QSA]
   RewriteRule ^en/privacy/?$ privacy.php?lang=en [L,QSA]
+  RewriteRule ^en/terms/?$ condizioni.php?lang=en [L,QSA]
   RewriteRule ^api/counter/?$ api/counter.php [L,QSA]
   RewriteRule ^api/visits/?$ api/visits.php [L,QSA]
   RewriteRule ^api/account/?$ api/account.php [L,QSA]
@@ -43,7 +45,7 @@ ErrorDocument 403 /404.php
   RewriteRule ^api/whop/?$ api/whop.php [L,QSA]
 
   # Le pagine .php chiamate direttamente vanno all'indirizzo pulito
-  RewriteCond %{THE_REQUEST} \s/(crea|privacy|gestione)\.php[\s?] [NC]
+  RewriteCond %{THE_REQUEST} \s/(crea|privacy|condizioni|gestione)\.php[\s?] [NC]
   RewriteRule ^ /%1 [L,R=301]
 </IfModule>
 

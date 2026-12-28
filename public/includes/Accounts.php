@@ -6,9 +6,9 @@ declare(strict_types=1);
  * Account di Cites: email confermate con un codice, sessioni e Pro.
  *
  * Un solo file SQLite nella cartella privata (vedi Settings.php). Di una persona si salvano l'email, le date di
- * iscrizione e di ultimo accesso e, se ce l'ha, da dove arriva il Pro. Niente password. Codici e sessioni sono salvati
- * solo come impronta: chi leggesse il file non potrebbe usarli per entrare. Per i limiti agli invii l'indirizzo IP
- * diventa un'impronta con una chiave casuale, cancellata il giorno dopo.
+ * iscrizione e di ultimo accesso e, se ce l'ha, da dove arriva il Pro con i suoi acquisti. Niente password. Codici e
+ * sessioni sono salvati solo come impronta: chi leggesse il file non potrebbe usarli per entrare. Per i limiti agli
+ * invii l'indirizzo IP diventa un'impronta con una chiave casuale, cancellata il giorno dopo.
  *
  * Una persona si riconosce dalla casella (vedi mailbox), non da come scrive l'indirizzo.
  */
@@ -220,7 +220,10 @@ final class Accounts
         return $this->row('SELECT * FROM users WHERE id = ?', [$id]);
     }
 
-    /** Cancella la persona, le sue sessioni e i codici in attesa. */
+    /**
+     * Cancella la persona, le sue sessioni, i codici in attesa e i suoi acquisti. Di un rimborso ancora da fare resta il
+     * pagamento, senza email.
+     */
     public function deleteUser(int $id): void
     {
         $this->transaction(function () use ($id): void {
@@ -230,6 +233,8 @@ final class Accounts
             }
             $this->run('DELETE FROM codes WHERE mailbox = ?', [$user['mailbox']]);
             $this->run('DELETE FROM sends WHERE name = ?', ['mail:' . $user['mailbox']]);
+            $this->run("DELETE FROM letters WHERE kind <> 'refund' AND payment IN (SELECT payment FROM purchases WHERE user_id = ?)", [$id]);
+            $this->run('DELETE FROM purchases WHERE user_id = ? AND (withdrawn_at IS NULL OR refunded_at IS NOT NULL)', [$id]);
             $this->run('DELETE FROM users WHERE id = ?', [$id]);
         });
     }
@@ -269,7 +274,11 @@ final class Accounts
     /** Contestazione vinta: il Pro torna. */
     public function returnProByPayment(string $payment, int $now): bool
     {
-        return $this->run("UPDATE users SET pro = 1, pro_source = 'whop', pro_at = ? WHERE payment = ? AND pro = 0", [$now, $payment]) > 0;
+        return $this->run(
+            "UPDATE users SET pro = 1, pro_source = 'whop', pro_at = ? WHERE payment = ? AND pro = 0
+                 AND NOT EXISTS (SELECT 1 FROM purchases WHERE purchases.payment = users.payment AND (withdrawn_at IS NOT NULL OR refunded_at IS NOT NULL))",
+            [$now, $payment],
+        ) > 0;
     }
 
     /** @return list<array<string,mixed>> chi ha il Pro, dal più recente */
@@ -297,6 +306,112 @@ final class Accounts
         return $this->sent(gmdate('Y-m-d', $now), 'all');
     }
 
+    /* ---------- Acquisti ---------- */
+
+    /**
+     * Registra un pagamento riuscito e accende il Pro. Falso se quel pagamento c'era già: un avviso arrivato in ritardo
+     * non deve ridare il Pro a chi ha già riavuto i soldi.
+     *
+     * @param float|null $price euro pagati, tasse comprese; null se l'avviso non lo dice
+     * @param string $lang lingua delle email su questo acquisto
+     */
+    public function buy(string $payment, string $email, ?float $price, string $lang, int $boughtAt, int $now): bool
+    {
+        if ($this->value('SELECT 1 FROM purchases WHERE payment = ?', [$payment]) !== null) {
+            return false;
+        }
+        $this->givePro($email, 'whop', $payment, $now);
+        $this->run(
+            'INSERT INTO purchases (payment, user_id, price, lang, bought_at) SELECT ?, id, ?, ?, ? FROM users WHERE mailbox = ?',
+            [$payment, $price, $lang, $boughtAt, self::mailbox($email)],
+        );
+        $this->run("INSERT INTO letters (kind, payment) VALUES ('bought', ?)", [$payment]);
+        return true;
+    }
+
+    /** Quanto è stato pagato, in euro; null se quel pagamento non c'è o non si sa. */
+    public function pricePaid(string $payment): ?float
+    {
+        $price = $this->value('SELECT price FROM purchases WHERE payment = ?', [$payment]);
+        return $price === null ? null : (float) $price;
+    }
+
+    /** @return array<string,mixed>|null l'acquisto da cui questa persona può ancora recedere */
+    public function purchaseToWithdraw(int $userId, int $now): ?array
+    {
+        $purchase = $this->row('SELECT * FROM purchases WHERE user_id = ? AND withdrawn_at IS NULL AND refunded_at IS NULL ORDER BY bought_at DESC', [$userId]);
+        return $purchase !== null && ProOffer::canWithdraw((int) $purchase['bought_at'], $now) ? $purchase : null;
+    }
+
+    /**
+     * Recesso: il Pro finisce subito e l'acquisto resta tra quelli da rimborsare. Falso se non si può, o se è già stato fatto.
+     *
+     * @param string $name nome scritto da chi recede: serve solo alle email, poi non resta
+     */
+    public function withdraw(int $userId, string $payment, string $name, int $now): bool
+    {
+        return $this->transaction(function () use ($userId, $payment, $name, $now): bool {
+            if (($this->purchaseToWithdraw($userId, $now)['payment'] ?? null) !== $payment) {
+                return false;
+            }
+            $this->run('UPDATE purchases SET withdrawn_at = ? WHERE payment = ?', [$now, $payment]);
+            $this->takeProByPayment($payment);
+            $this->run("INSERT INTO letters (kind, payment, name) VALUES ('withdrawn', ?, ?), ('refund', ?, ?)", [$payment, $name, $payment, $name]);
+            return true;
+        });
+    }
+
+    /** Rimborso arrivato: se il Pro era ancora acceso finisce qui. */
+    public function refund(string $payment, int $now): bool
+    {
+        $marked = $this->run('UPDATE purchases SET refunded_at = ? WHERE payment = ? AND refunded_at IS NULL', [$now, $payment]) > 0;
+        $this->run('DELETE FROM purchases WHERE payment = ? AND user_id IS NULL', [$payment]);
+        return $this->takeProByPayment($payment) || $marked;
+    }
+
+    /** @return list<array<string,mixed>> recessi ancora da rimborsare, dal più vecchio; "email" è vuota se l'account non c'è più */
+    public function toRefund(): array
+    {
+        return $this->rows(
+            'SELECT purchases.*, users.email FROM purchases LEFT JOIN users ON users.id = purchases.user_id
+             WHERE withdrawn_at IS NOT NULL AND refunded_at IS NULL ORDER BY withdrawn_at',
+        );
+    }
+
+    /**
+     * Prende la prossima email da mandare su un acquisto. Se chi la prende non dice di averla mandata (letterSent) si
+     * riprova dopo 5 minuti, poi 20, 80 e così via: il sesto e ultimo tentativo cade il giorno dopo, quando la casella
+     * che avesse finito le email di oggi può scrivere di nuovo.
+     *
+     * @return array<string,mixed>|null l'acquisto con l'email di chi ha comprato, il tipo di messaggio (kind) e il nome di chi recede
+     */
+    public function nextLetter(int $now): ?array
+    {
+        $ready = "tries < 6 AND (tries = 0 OR tried_at <= $now - (300 << (2 * (tries - 1))))";
+        if ($this->value("SELECT 1 FROM letters WHERE $ready") === null) {
+            return null; // quasi sempre: senza prendere il blocco in scrittura
+        }
+        return $this->transaction(function () use ($ready, $now): ?array {
+            $letter = $this->row(
+                "SELECT purchases.*, users.email, letters.id, kind, name FROM letters JOIN purchases USING (payment)
+                 LEFT JOIN users ON users.id = purchases.user_id WHERE $ready ORDER BY letters.id",
+            );
+            if ($letter !== null) {
+                $this->run('UPDATE letters SET tries = tries + 1, tried_at = ? WHERE id = ?', [$now, $letter['id']]);
+            }
+            return $letter;
+        });
+    }
+
+    /** L'email è partita: si toglie dalla lista e conta tra quelle di oggi. */
+    public function letterSent(int $id, int $now): void
+    {
+        $this->transaction(function () use ($id, $now): void {
+            $this->run('DELETE FROM letters WHERE id = ?', [$id]);
+            $this->run("INSERT INTO sends (day, name, n) VALUES (?, 'all', 1) ON CONFLICT (day, name) DO UPDATE SET n = n + 1", [gmdate('Y-m-d', $now)]);
+        });
+    }
+
     /**
      * Esegue il lavoro di un avviso una volta sola: chi li manda può ripetere lo stesso avviso più volte.
      * Se il lavoro fallisce l'avviso non risulta ricevuto, così il prossimo tentativo lo ripete.
@@ -317,7 +432,7 @@ final class Accounts
     /** Crea l'archivio, o lo porta all'ultima versione: un passo per volta, sempre gli stessi per tutti. */
     private function prepareTables(): void
     {
-        if ((int) $this->value('PRAGMA user_version') >= 2) {
+        if ((int) $this->value('PRAGMA user_version') >= 3) {
             return;
         }
         $this->transaction(function (): void {
@@ -328,6 +443,9 @@ final class Accounts
             }
             if ($version < 2) {
                 $this->addMailboxes();
+            }
+            if ($version < 3) {
+                $this->addPurchases();
             }
         });
     }
@@ -389,7 +507,33 @@ final class Accounts
         $this->db->exec('CREATE UNIQUE INDEX users_mailbox ON users (mailbox); PRAGMA user_version = 2;');
     }
 
-    /** Butta via codici e sessioni scaduti, i conteggi e le chiavi dei giorni passati, gli avvisi vecchi. */
+    /** Versione 3: gli acquisti, per poter recedere, e le email che li riguardano ancora da mandare. */
+    private function addPurchases(): void
+    {
+        $this->db->exec(
+            'CREATE TABLE purchases (
+                payment TEXT PRIMARY KEY, -- codice del pagamento di Whop
+                user_id INTEGER REFERENCES users (id) ON DELETE SET NULL,
+                price REAL,
+                lang TEXT NOT NULL,
+                bought_at INTEGER NOT NULL,
+                withdrawn_at INTEGER,
+                refunded_at INTEGER
+            );
+            CREATE INDEX purchases_user ON purchases (user_id);
+            CREATE TABLE letters (
+                id INTEGER PRIMARY KEY,
+                kind TEXT NOT NULL, -- bought e withdrawn a chi ha comprato, refund a chi gestisce il sito
+                payment TEXT NOT NULL REFERENCES purchases (payment) ON DELETE CASCADE,
+                name TEXT,
+                tries INTEGER NOT NULL DEFAULT 0,
+                tried_at INTEGER
+            );
+            PRAGMA user_version = 3;',
+        );
+    }
+
+    /** Butta via codici e sessioni scaduti, i conteggi e le chiavi dei giorni passati, gli avvisi e le email troppo vecchi. */
     private function forgetOld(int $now): void
     {
         $day = gmdate('Y-m-d', $now);
@@ -398,6 +542,7 @@ final class Accounts
         $this->run('DELETE FROM sends WHERE day <> ?', [$day]);
         $this->run('DELETE FROM day_keys WHERE day <> ?', [$day]);
         $this->run('DELETE FROM notices WHERE at < ?', [$now - 60 * self::DAY]);
+        $this->run('DELETE FROM letters WHERE tried_at < ?', [$now - 30 * self::DAY]);
     }
 
     /** Chiave del giorno per le impronte degli indirizzi. */

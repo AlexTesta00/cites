@@ -3,11 +3,52 @@
 declare(strict_types=1);
 
 /*
- * Posta: l'email con il codice di accesso e un piccolo client SMTP, senza librerie esterne.
+ * Posta: come si compone un'email, quella con il codice di accesso e un piccolo client SMTP, senza librerie esterne.
  */
 
 final class MailException extends RuntimeException
 {
+}
+
+/** Le stesse parti diventano testo semplice e HTML. Niente link: gli indirizzi si leggono e basta. */
+final class Letter
+{
+    /**
+     * @param list<string|array<string,string>> $parts paragrafi (con "# " davanti sono titoli) ed elenchi "voce => valore"
+     * @return array{subject:string,text:string,html:string}
+     */
+    public static function compose(string $subject, string $lang, array $parts): array
+    {
+        $text = [];
+        $html = '';
+        foreach ($parts as $part) {
+            if (is_array($part)) {
+                $text[] = implode("\n", array_map(static fn (string $label, string $value): string => "$label: $value", array_keys($part), $part));
+                $rows = array_map(static fn (string $label, string $value): string => '<strong>' . e($label) . ':</strong> ' . e($value), array_keys($part), $part);
+                $html .= '<p style="margin:0 0 20px;padding:16px 18px;border-radius:14px;background:#fff;font-size:14px;line-height:1.7">' . implode('<br>', $rows) . '</p>';
+            } elseif (str_starts_with($part, '# ')) {
+                $text[] = mb_strtoupper(substr($part, 2));
+                $html .= '<p style="margin:24px 0 6px;font-size:14px;line-height:1.4;font-weight:700">' . e(substr($part, 2)) . '</p>';
+            } else {
+                $text[] = $part;
+                $html .= '<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#33322e">' . e($part) . '</p>';
+            }
+        }
+        $site = (string) parse_url(CITES_SITE_URL, PHP_URL_HOST);
+        return ['subject' => $subject, 'text' => implode("\n\n", $text) . "\n\nCites\n$site\n", 'html' => self::page($lang, $html)];
+    }
+
+    /** La cornice comune: il marchio in alto e il sito in fondo. */
+    public static function page(string $lang, string $inner): string
+    {
+        return '<!doctype html><html lang="' . $lang . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Cites</title></head>'
+            . '<body style="margin:0;padding:0;background:#f2f0ea;font-family:Montserrat,\'Segoe UI\',Helvetica,Arial,sans-serif;color:#0b0b0c">'
+            . '<div style="max-width:440px;margin:0 auto;padding:40px 24px">'
+            . '<p style="margin:0 0 32px;font-size:26px;font-weight:800;letter-spacing:-1px">Cites<span style="color:#2e62ff">.</span></p>'
+            . $inner
+            . '<p style="margin:32px 0 0;font-size:12px;color:#77756e">' . parse_url(CITES_SITE_URL, PHP_URL_HOST) . '</p>'
+            . '</div></body></html>';
+    }
 }
 
 /** Il messaggio con il codice. Senza link: non servono, e ai filtri antispam danno un motivo in meno. */
@@ -31,17 +72,11 @@ final class LoginMail
         ['intro' => $intro, 'expires' => $expires, 'why' => $why] = array_map($fill, $words);
         $site = parse_url(CITES_SITE_URL, PHP_URL_HOST);
         $text = "$intro\n\n$code\n\n$expires\n\n$why\n\nCites\n$site\n";
-        $html = '<!doctype html><html lang="' . $lang . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Cites</title></head>'
-            . '<body style="margin:0;padding:0;background:#f2f0ea;font-family:Montserrat,\'Segoe UI\',Helvetica,Arial,sans-serif;color:#0b0b0c">'
-            . '<div style="max-width:440px;margin:0 auto;padding:40px 24px">'
-            . '<p style="margin:0 0 32px;font-size:26px;font-weight:800;letter-spacing:-1px">Cites<span style="color:#2e62ff">.</span></p>'
-            . '<p style="margin:0 0 16px;font-size:16px;line-height:1.5">' . e($intro) . '</p>'
+        $html = '<p style="margin:0 0 16px;font-size:16px;line-height:1.5">' . e($intro) . '</p>'
             . '<p style="margin:0 0 24px;padding:18px 0;border-radius:14px;background:#0b0b0c;color:#f2f0ea;text-align:center;font-size:34px;font-weight:700;letter-spacing:10px;text-indent:10px">' . $code . '</p>'
             . '<p style="margin:0 0 12px;font-size:14px;line-height:1.55;color:#4a4943">' . e($expires) . '</p>'
-            . '<p style="margin:0 0 32px;font-size:14px;line-height:1.55;color:#4a4943">' . e($why) . '</p>'
-            . '<p style="margin:0;font-size:12px;color:#77756e">' . $site . '</p>'
-            . '</div></body></html>';
-        return ['subject' => $fill($words['subject']), 'text' => $text, 'html' => $html];
+            . '<p style="margin:0;font-size:14px;line-height:1.55;color:#4a4943">' . e($why) . '</p>';
+        return ['subject' => $fill($words['subject']), 'text' => $text, 'html' => Letter::page($lang, $html)];
     }
 }
 
@@ -189,6 +224,8 @@ final class Mailer
         if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
             throw new MailException('Cartella delle prove non disponibile.');
         }
-        file_put_contents($dir . '/ultima.txt', "A: $to\nOggetto: {$message['subject']}\n\n{$message['text']}");
+        $text = "A: $to\nOggetto: {$message['subject']}\n\n{$message['text']}";
+        file_put_contents($dir . '/ultima.txt', $text);
+        file_put_contents($dir . '/tutte.txt', $text . str_repeat('-', 60) . "\n", FILE_APPEND);
     }
 }

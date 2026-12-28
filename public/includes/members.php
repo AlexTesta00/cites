@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * Riquadri dell'editor che riguardano l'account: accesso con il codice, menu dell'account, Pro e immagine pronta.
+ * Riquadri dell'editor che riguardano l'account: accesso con il codice, menu dell'account, Pro, recesso e immagine pronta.
  * Li accende e li spegne assets/js/editor/account.js.
  */
 
@@ -73,7 +73,7 @@ function close_dialog(): void
     echo "  </div>\n</dialog>\n";
 }
 
-/** Email, tipo di account, uscita e cancellazione. */
+/** Email, tipo di account, recesso, uscita e cancellazione. */
 function render_account_dialog(): void
 {
     open_dialog('account', t('me.label'));
@@ -87,10 +87,14 @@ function render_account_dialog(): void
       <a class="btn btn-ghost" data-me-manage hidden><?= te('me.manage') ?></a>
       <button type="button" class="btn btn-ghost" data-me-leave><?= te('me.leave') ?></button>
     </div>
+    <div class="flex flex-col gap-2.5 rounded-2xl border border-line-2 px-4 py-3.5" data-me-purchase hidden>
+      <p class="text-[0.8125rem] leading-[1.5] text-soft" data-me-until></p>
+      <button type="button" class="chip min-h-11 self-start" data-me-withdraw><?= te('withdraw.open') ?></button>
+    </div>
     <div class="border-t border-line pt-4 text-[0.8125rem] leading-[1.5] text-muted">
       <button type="button" class="min-h-11 font-semibold text-muted underline decoration-line-3 underline-offset-4 hover:text-paper" aria-expanded="false" aria-controls="me-delete" data-me-delete><?= te('me.delete') ?></button>
       <div id="me-delete" class="flex flex-col gap-3 pt-1" data-me-confirm hidden>
-        <p><?= te('me.delete.text') ?></p>
+        <p><?= te('me.delete.text') ?> <strong class="font-semibold text-paper" data-me-refund hidden><?= te('me.delete.refund') ?></strong></p>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="chip min-h-11 border-[#ff9d8a] text-[#ff9d8a]" data-me-delete-yes><?= te('me.delete.yes') ?></button>
           <button type="button" class="chip min-h-11" data-me-delete-no><?= te('me.delete.no') ?></button>
@@ -122,13 +126,52 @@ function render_pro_dialog(array $offer): void
     </div>
     <div class="flex flex-col gap-2.5">
       <?php if ($offer['open']) : ?>
-      <button type="button" class="btn btn-solid btn-knob min-h-14" data-pro-buy><?= te('pro.buy') ?><span class="knob"><?= icon('arrow-up-right', 18, 2) ?></span></button>
-      <p class="text-balance text-center text-xs leading-[1.45] text-muted" data-pro-note><?= te('pro.buy.note') ?></p>
+      <?php // Chi vende e come ripensarci stanno sopra il pulsante: la legge li vuole prima dell'ordine. ?>
+      <p class="text-[0.8125rem] leading-[1.5] text-soft"><?= te('pro.pay.note') ?> <a class="font-semibold text-paper underline decoration-line-3 underline-offset-4 hover:decoration-paper" href="<?= e(page_path('terms')) ?>" target="_blank"><?= te('terms.title') ?></a>.</p>
+      <button type="button" class="btn btn-solid btn-knob min-h-14" data-pro-buy><?= te('pro.pay') ?><span class="knob"><?= icon('arrow-up-right', 18, 2) ?></span></button>
+      <p class="text-balance text-center text-[0.8125rem] font-medium leading-[1.45] text-[#ff9d8a]" role="alert" data-pro-error hidden></p>
       <?php else : ?>
       <button type="button" class="btn btn-solid min-h-14" disabled><?= te('pro.soon') ?></button>
-      <p class="text-balance text-center text-xs leading-[1.45] text-muted" data-pro-note><?= te('pro.soon.note') ?></p>
+      <p class="text-balance text-center text-xs leading-[1.45] text-muted"><?= te('pro.soon.note') ?></p>
       <?php endif; ?>
       <button type="button" class="btn btn-ghost" data-pro-free data-dialog-close><?= te('pro.free') ?></button>
+    </div>
+<?php
+    close_dialog();
+}
+
+/** Recesso: chi recede, da quale contratto e dove arriva la ricevuta, poi una sola conferma. */
+function render_withdraw_dialog(): void
+{
+    open_dialog('withdraw', t('withdraw.label'));
+    ?>
+    <form class="flex flex-col gap-5" novalidate data-withdraw-form>
+      <div class="flex flex-col gap-3">
+        <h2 class="display text-[2.125rem] sm:text-[2.5rem]"><?= te('withdraw.title.a') ?> <span class="accent"><?= te('withdraw.title.b') ?></span><span class="text-blue-2">.</span></h2>
+        <p class="text-[0.9375rem] leading-[1.5] text-soft"><?= te('withdraw.text') ?></p>
+      </div>
+      <dl class="flex flex-col gap-3 border-y border-line py-4 text-[0.9375rem] leading-[1.45]">
+        <?php foreach (['contract', 'receipt'] as $row) : ?>
+        <div>
+          <dt class="text-xs text-muted"><?= te("withdraw.$row") ?></dt>
+          <dd class="font-semibold wrap-anywhere" data-withdraw-<?= $row ?>></dd>
+        </div>
+        <?php endforeach; ?>
+      </dl>
+      <div class="flex flex-col gap-2">
+        <label for="withdraw-name" class="label"><?= te('withdraw.name') ?></label>
+        <input id="withdraw-name" type="text" class="field" autocomplete="name" maxlength="80" required aria-describedby="withdraw-error">
+        <p id="withdraw-error" class="text-[0.8125rem] font-medium leading-[1.4] text-[#ff9d8a]" role="alert" data-withdraw-error hidden></p>
+      </div>
+      <div class="flex flex-col gap-2.5">
+        <button type="submit" class="btn btn-solid min-h-14"><?= te('withdraw.confirm') ?></button>
+        <button type="button" class="btn btn-ghost" data-dialog-close><?= te('withdraw.keep') ?></button>
+      </div>
+    </form>
+    <div class="flex flex-col gap-5" data-withdraw-done hidden>
+      <h2 class="display text-[2.125rem] sm:text-[2.5rem]"><?= te('withdraw.done.a') ?> <span class="accent"><?= te('withdraw.done.b') ?></span><span class="text-blue-2">.</span></h2>
+      <p class="text-[0.9375rem] leading-[1.5] text-soft wrap-anywhere" role="status" data-withdraw-result></p>
+      <button type="button" class="btn btn-solid min-h-14" data-dialog-close><?= te('withdraw.close') ?></button>
     </div>
 <?php
     close_dialog();

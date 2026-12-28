@@ -31,7 +31,7 @@ try {
     $lang = (api_body()['lang'] ?? '') === 'en' ? 'en' : 'it';
     $launch = $settings->whop['launch_variant'];
     $variant = $launch !== '' && is_launch_price() ? $launch : $settings->whop['full_variant'];
-    $url = (new WhopCheckout($settings->whop))->create($account['id'], $variant, page_url('create', $lang) . '?pro=ok');
+    $url = (new WhopCheckout($settings->whop))->create($account['id'], $variant, page_url('create', $lang) . '?pro=ok', $lang);
     api_reply(200, ['url' => $url]);
 } catch (Throwable $error) {
     Settings::current()->report('acquisto: ' . $error->getMessage());

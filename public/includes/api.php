@@ -26,6 +26,25 @@ function api_reply(int $status, array $body): never
     exit;
 }
 
+/**
+ * Risponde e va avanti: quello che viene dopo, di solito un'email, non fa aspettare nessuno. Dove il server non lo
+ * permette (in locale) la risposta arriva alla fine.
+ *
+ * @param array<string,mixed> $body
+ */
+function api_answer(int $status, array $body): void
+{
+    ignore_user_abort(true);
+    http_response_code($status);
+    echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    foreach (['litespeed_finish_request', 'fastcgi_finish_request'] as $finish) {
+        if (function_exists($finish)) {
+            $finish();
+            return;
+        }
+    }
+}
+
 /** @return array<string,mixed> corpo della richiesta; vuoto se non è JSON o è troppo lungo */
 function api_body(int $max = 2048): array
 {

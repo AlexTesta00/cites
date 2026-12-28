@@ -29,6 +29,9 @@ $check('ogni testo usato nelle pagine esiste' . ($missing === [] ? '' : ': ' . i
 preg_match('/\$sections = \[([^\]]+)\]/', (string) file_get_contents(CITES_PUBLIC . '/privacy.php'), $match);
 preg_match_all('/\'(\w+)\'/', $match[1] ?? '', $sections);
 $check('ogni capitolo della privacy ha titolo e testo', $sections[1] !== [] && array_filter($sections[1], static fn (string $key): bool => !isset($italian["privacy.$key.title"], $italian["privacy.$key.text"])) === []);
+$check('ogni capitolo delle condizioni di vendita ha titolo e testo', array_filter(ProOffer::TERMS, static fn (string $key): bool => !isset($italian["terms.$key.title"], $italian["terms.$key.text"])) === []);
+// Le condizioni e la conferma citano i pulsanti: se cambia una parola lì deve cambiare anche qui.
+$check('le condizioni chiamano i pulsanti con il loro nome', array_filter([$italian, $english], static fn (array $words): bool => !str_contains($words['terms.price.text'], $words['pro.pay']) || !str_contains($words['terms.withdraw.text'], $words['withdraw.open']) || !str_contains($words['terms.withdraw.text'], $words['withdraw.confirm']) || !str_contains($words['mail.bought.withdraw'], $words['withdraw.open'])) === []);
 $marks = static function (string $text): array {
     preg_match_all('/\{\w+\}/', $text, $found);
     sort($found[0]);
