@@ -14,6 +14,9 @@ public/storage/*
 !public/storage/.htaccess
 !public/storage/index.html
 
+# Account e impostazioni private delle prove in locale (vedi dev/config.example.ini)
+data/
+
 # Editor, sistema operativo, strumenti locali
 .idea/
 .vscode/

@@ -4,6 +4,16 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/layout.php';
+require __DIR__ . '/includes/session.php';
+require __DIR__ . '/includes/members.php';
+
+// La pagina cambia da persona a persona: nessuna copia nel browser o nella CDN (vedi anche .htaccess).
+header('Cache-Control: private, no-store');
+$account = current_account();
+$offer = pro_offer(cites_lang());
+$whenIn = 'data-when="in"' . ($account === null ? ' hidden' : '');
+$whenOut = 'data-when="out"' . ($account !== null ? ' hidden' : '');
+$whenFree = 'data-when="free"' . ($account === null || $account['pro'] ? ' hidden' : '');
 
 $shared = shared_quote();
 $title = t('meta.create.title');
@@ -33,22 +43,26 @@ $optional = '<span class="font-medium normal-case tracking-normal text-faint">' 
 <header class="relative z-40 flex flex-none items-center justify-between gap-3 border-b border-line bg-night px-3 py-1.5 sm:px-5 lg:min-h-[4.5rem] lg:px-7 lg:py-2.5" data-editor-bar>
   <div class="flex min-w-0 items-center gap-4">
     <a href="<?= e(page_path('home')) ?>" class="flex min-h-11 items-center pl-1.5 sm:pl-0" aria-label="<?= te('nav.home.back') ?>" data-transition><?= wordmark('text-[1.3125rem]') ?></a>
-    <span aria-hidden="true" class="hidden h-[22px] w-px bg-line-2 md:block"></span>
-    <h1 class="label sr-only md:not-sr-only md:truncate"><?= te('ed.heading') ?></h1>
+    <span aria-hidden="true" class="hidden h-[22px] w-px bg-line-2 min-[1100px]:block"></span>
+    <h1 class="label sr-only min-[1100px]:not-sr-only min-[1100px]:truncate"><?= te('ed.heading') ?></h1>
   </div>
   <div class="flex items-center gap-0.5 sm:gap-2">
-    <span class="mr-2 hidden sm:block"><?= lang_switch('create', '', true) ?></span>
-    <button type="button" class="icon-btn icon-btn-bare" data-action="undo" aria-label="<?= te('ed.undo') ?>" title="<?= te('ed.undo') ?>" disabled><?= icon('undo', 18) ?></button>
-    <button type="button" class="icon-btn icon-btn-bare" data-action="redo" aria-label="<?= te('ed.redo') ?>" title="<?= te('ed.redo') ?>" disabled><?= icon('redo', 18) ?></button>
-    <button type="button" class="icon-btn icon-btn-bare md:hidden" data-action="copy-link" aria-label="<?= te('ed.copyLink') ?>" title="<?= te('ed.copyLink') ?>"><?= icon('link', 18) ?></button>
-    <button type="button" class="btn btn-ghost hidden px-4 md:inline-flex" data-action="copy-link"><?= icon('link', 17) ?><?= te('ed.copyLink') ?></button>
-    <button type="button" class="icon-btn sm:hidden" data-action="share" aria-label="<?= te('ed.share') ?>" hidden><?= icon('share', 18) ?></button>
-    <button type="button" class="btn btn-ghost hidden px-4 sm:inline-flex" data-action="share" hidden><?= icon('share', 17) ?><?= te('ed.share') ?></button>
-    <button type="button" class="btn btn-solid btn-knob hidden sm:inline-flex" data-action="download"><?= $downloadLabel ?><span class="knob knob-down"><?= icon('download', 18, 2) ?></span></button>
+    <span class="mr-2 hidden md:block"><?= lang_switch('create', '', true) ?></span>
+    <span class="mr-2 md:hidden" <?= $whenOut ?>><?= lang_switch('create', '', true) ?></span>
+    <div class="flex items-center gap-0.5 sm:gap-2" <?= $whenIn ?>>
+      <button type="button" class="icon-btn icon-btn-bare" data-action="undo" aria-label="<?= te('ed.undo') ?>" title="<?= te('ed.undo') ?>" disabled><?= icon('undo', 18) ?></button>
+      <button type="button" class="icon-btn icon-btn-bare" data-action="redo" aria-label="<?= te('ed.redo') ?>" title="<?= te('ed.redo') ?>" disabled><?= icon('redo', 18) ?></button>
+      <button type="button" class="icon-btn icon-btn-bare lg:hidden" data-action="copy-link" aria-label="<?= te('ed.copyLink') ?>" title="<?= te('ed.copyLink') ?>"><?= icon('link', 18) ?></button>
+      <button type="button" class="btn btn-ghost hidden px-4 lg:inline-flex" data-action="copy-link"><?= icon('link', 17) ?><?= te('ed.copyLink') ?></button>
+      <button type="button" class="icon-btn md:hidden" data-action="share" aria-label="<?= te('ed.share') ?>" hidden><?= icon('share', 18) ?></button>
+      <button type="button" class="btn btn-ghost hidden px-4 md:inline-flex" data-action="share" hidden><?= icon('share', 17) ?><?= te('ed.share') ?></button>
+      <button type="button" class="btn btn-solid btn-knob hidden sm:inline-flex" data-action="download"><?= $downloadLabel ?><span class="knob knob-down"><?= icon('download', 18, 2) ?></span></button>
+      <button type="button" class="icon-btn icon-btn-bare" data-action="account" aria-label="<?= te('ed.account') ?>" title="<?= te('ed.account') ?>" aria-haspopup="dialog"><?= icon('user', 19) ?></button>
+    </div>
   </div>
 </header>
 
-<main id="main" class="editor lg:grid lg:grid-cols-[18.75rem_minmax(0,1fr)_20rem] xl:grid-cols-[21.25rem_minmax(0,1fr)_22.5rem]" data-editor data-sheet="text" data-sheet-open="true">
+<main id="main" class="editor lg:grid lg:grid-cols-[18.75rem_minmax(0,1fr)_20rem] xl:grid-cols-[21.25rem_minmax(0,1fr)_22.5rem]" data-editor data-sheet="text" data-sheet-open="true"<?= $account === null ? ' data-locked' : '' ?>>
   <noscript><p class="p-6 text-lg"><?= te('ed.noscript') ?></p></noscript>
 
   <!-- Anteprima: griglia, impulso, sfera, polvere e il foglio leggermente inclinato -->
@@ -71,6 +85,7 @@ $optional = '<span class="font-medium normal-case tracking-normal text-faint">' 
     <div class="relative z-[2] flex flex-none items-center justify-between gap-3 px-4 pt-2.5 sm:px-5 lg:order-2 lg:px-7 lg:pb-[22px] lg:pt-1" data-stage-bar>
       <p class="label whitespace-nowrap tracking-[0.16em]" aria-live="polite" data-page-indicator><span class="page-word"><?= te('ed.page') ?> </span><span class="text-paper">01</span> / 01</p>
       <div class="flex items-center gap-2" role="group" aria-label="<?= te('ed.view') ?>">
+        <button type="button" class="chip chip-sm hidden bg-[rgb(11_11_12/0.55)] lg:inline-flex" data-action="pro" <?= $whenFree ?>><span class="dot" aria-hidden="true"></span><?= te('pro.remove') ?></button>
         <button type="button" class="chip chip-sm hidden aria-[pressed=false]:bg-[rgb(11_11_12/0.55)] lg:inline-flex" aria-pressed="true" data-view="flat"><?= te('ed.preview') ?></button>
         <button type="button" class="chip chip-sm aria-[pressed=false]:bg-[rgb(11_11_12/0.55)]" aria-pressed="false" data-view="phone"><?= icon('phone', 15) ?><?= te('ed.phone') ?></button>
         <button type="button" class="chip chip-sm aria-[pressed=false]:bg-[rgb(11_11_12/0.55)]" aria-pressed="true" title="<?= te('ed.safe.hint') ?>" data-action="safe" hidden><?= te('ed.safe') ?></button>
@@ -131,8 +146,11 @@ $optional = '<span class="font-medium normal-case tracking-normal text-faint">' 
     </div>
   </section>
 
+  <!-- Chi non è entrato vede l'anteprima e l'accesso; il resto dell'editor compare dopo -->
+<?php render_login($account !== null); ?>
+
   <!-- Su telefono e tablet: schede del foglio in basso (toccando quella attiva il foglio si chiude) -->
-  <div class="flex justify-between gap-2 border-b border-line px-5 lg:hidden" role="tablist" aria-label="<?= te('ed.sheets') ?>" data-sheet-tabs>
+  <div class="flex justify-between gap-2 border-b border-line px-5 lg:hidden" role="tablist" aria-label="<?= te('ed.sheets') ?>" data-sheet-tabs <?= $whenIn ?>>
     <button type="button" role="tab" id="sheet-tab-text" class="tab min-h-11 text-sm" aria-selected="true" aria-controls="panel-text" data-sheet-tab="text"><?= te('ed.panel.text') ?><span class="dot" aria-hidden="true"></span></button>
     <button type="button" role="tab" id="sheet-tab-templates" class="tab min-h-11 text-sm" aria-selected="false" aria-controls="panel-templates" tabindex="-1" data-sheet-tab="templates"><?= te('ed.panel.templates') ?><span class="dot" aria-hidden="true"></span></button>
     <button type="button" role="tab" id="sheet-tab-custom" class="tab min-h-11 text-sm" aria-selected="false" aria-controls="panel-custom" tabindex="-1" data-sheet-tab="custom"><?= te('ed.panel.custom') ?><span class="dot" aria-hidden="true"></span></button>
@@ -141,7 +159,7 @@ $optional = '<span class="font-medium normal-case tracking-normal text-faint">' 
 
   <!-- Testo, formato e pagine -->
   <!-- I contenitori che scorrono sono "relative": le caselle sr-only (assolute) restano dentro di loro -->
-  <aside id="panel-text" class="panel scrollbar-thin relative lg:order-1 lg:overflow-y-auto lg:border-r lg:border-line" aria-label="<?= te('ed.panel.text') ?>" data-panel-text>
+  <aside id="panel-text" class="panel scrollbar-thin relative lg:order-1 lg:overflow-y-auto lg:border-r lg:border-line" aria-label="<?= te('ed.panel.text') ?>" data-panel-text <?= $whenIn ?>>
     <div class="flex flex-col gap-6 px-5 pb-6 pt-5 sm:px-6 lg:gap-[26px] lg:p-7">
       <div class="flex flex-col gap-2.5">
         <div class="flex items-baseline justify-between gap-3">
@@ -194,7 +212,7 @@ $optional = '<span class="font-medium normal-case tracking-normal text-faint">' 
   </aside>
 
   <!-- Template, personalizzazione e segni a mano -->
-  <aside class="panel flex flex-col lg:order-3 lg:overflow-hidden lg:border-l lg:border-line" aria-label="<?= te('ed.panel.templates') ?>" data-panel-right>
+  <aside class="panel flex flex-col lg:order-3 lg:overflow-hidden lg:border-l lg:border-line" aria-label="<?= te('ed.panel.templates') ?>" data-panel-right <?= $whenIn ?>>
     <div class="hidden flex-none gap-[22px] border-b border-line px-6 pt-[18px] lg:flex" role="tablist" aria-label="<?= te('ed.sheets') ?>">
       <button type="button" role="tab" id="tab-templates" class="tab" aria-selected="true" aria-controls="panel-templates" data-tab="templates"><?= te('ed.panel.templates') ?><span class="dot" aria-hidden="true"></span></button>
       <button type="button" role="tab" id="tab-custom" class="tab" aria-selected="false" aria-controls="panel-custom" tabindex="-1" data-tab="custom"><?= te('ed.panel.custom') ?><span class="dot" aria-hidden="true"></span></button>
@@ -206,7 +224,7 @@ $optional = '<span class="font-medium normal-case tracking-normal text-faint">' 
         <span class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted"><?= icon('search', 17) ?></span>
         <input type="search" class="field min-h-11 rounded-full py-2 pl-11 pr-4 text-sm" autocomplete="off" placeholder="<?= te('ed.template.search') ?>" aria-label="<?= te('ed.template.search') ?>" data-template-search>
       </div>
-      <div class="scrollbar-none -mx-5 flex gap-2 overflow-x-auto px-5 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:px-0" role="group" aria-label="<?= te('tpl.filters') ?>" data-families></div>
+      <div class="scrollbar-none -mx-5 flex flex-none gap-2 overflow-x-auto px-5 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:gap-1.5 lg:px-0" role="group" aria-label="<?= te('tpl.filters') ?>" data-families></div>
       <ul class="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 lg:grid-cols-3" data-templates></ul>
       <p class="text-sm text-muted" data-template-empty hidden><?= te('ed.template.none') ?></p>
     </div>
@@ -280,11 +298,17 @@ $optional = '<span class="font-medium normal-case tracking-normal text-faint">' 
   </aside>
 
   <!-- Telefono: scaricare resta sempre a portata di pollice -->
-  <div class="flex items-center gap-3 px-5 pt-2.5 sm:hidden" data-mobile-actions>
+  <div class="flex items-center gap-3 px-5 pt-2.5 sm:hidden" data-mobile-actions <?= $whenIn ?>>
     <button type="button" class="btn btn-solid btn-knob min-h-14 flex-1 text-[0.9375rem]" data-action="download"><?= $downloadLabel ?><span class="knob knob-down"><?= icon('download', 18, 2) ?></span></button>
   </div>
 </main>
 
 <div class="pointer-events-none fixed inset-x-0 bottom-6 z-[70] flex justify-center px-4" aria-live="polite" data-toasts></div>
+<?php
+render_account_dialog();
+render_pro_dialog($offer);
+render_saved_dialog();
+?>
+<script type="application/json" data-account><?= json_encode(account_state($account), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?></script>
 <?php
 render_scripts('editor/main.js', false);

@@ -303,6 +303,14 @@
   [aria-selected="true"] > .new-tag {
     color: var(--color-blue);
   }
+  .chip-pro {
+    border-color: var(--color-blue-2);
+    background: var(--color-blue);
+    color: #fff;
+  }
+  .chip-pro:hover {
+    border-color: var(--color-blue-4);
+  }
   .tile {
     display: flex;
     flex-direction: column;
@@ -426,6 +434,42 @@
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: rgb(242 240 234 / 0.18) transparent;
+  }
+
+  /* Finestre: account, Pro, immagine pronta. Salgono dal basso sul telefono, stanno al centro sugli schermi larghi. */
+  .dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 1.5rem);
+    margin: auto auto 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid rgb(242 240 234 / 0.12);
+    border-width: 1px 0 0;
+    border-radius: 1.5rem 1.5rem 0 0;
+    background: var(--color-night-2);
+    color: var(--color-paper);
+    scrollbar-width: thin;
+    scrollbar-color: rgb(242 240 234 / 0.18) transparent;
+  }
+  .dialog[open] {
+    animation: rise 0.45s var(--ease-soft) both;
+  }
+  .dialog::backdrop {
+    background: rgb(5 5 6 / 0.66);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    animation: fade-in 0.3s ease both;
+  }
+  @media (min-width: 640px) {
+    .dialog {
+      width: 27.5rem;
+      margin: auto;
+      padding-bottom: 0;
+      border-width: 1px;
+      border-radius: 1.5rem;
+    }
   }
 
   /* Voci di menu con il punto finale; quella della pagina aperta ha il pallino blu */
@@ -697,6 +741,17 @@
     height: 100%;
   }
 
+  /* Gratis e Pro: la stessa immagine orizzontale, con e senza firma */
+  .plan-image {
+    aspect-ratio: 16 / 9;
+    background: var(--color-night-3);
+  }
+  .plan-image > canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
   /* Nastro di autori in movimento */
   .marquee {
     overflow: hidden;
@@ -923,6 +978,20 @@
 .tpl-name {
   color: var(--color-muted);
 }
+/* Template del Pro, visto da chi ha l'account gratuito */
+.pro-tag {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  padding: 0.1875rem 0.4375rem;
+  border-radius: 999px;
+  background: var(--color-blue);
+  color: #fff;
+  font-size: 0.5625rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+}
 .tpl-card[aria-pressed="true"] .tpl-name {
   color: var(--color-paper);
 }
@@ -1063,6 +1132,19 @@
     flex: 0 0 5.25rem;
   }
 
+  /* Chi non è entrato: l'anteprima e, sotto, l'accesso */
+  .editor > [data-panel-login] {
+    order: 3;
+    flex: none;
+    max-height: calc(var(--vv-h, 100dvh) * 0.7);
+    padding-bottom: env(safe-area-inset-bottom);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid rgb(242 240 234 / 0.1);
+    border-radius: 1.5rem 1.5rem 0 0;
+    background: var(--color-night-2);
+  }
+
   /* Tastiera aperta: restano l'anteprima e il pannello con il campo. Con poco spazio
      il pannello ha la precedenza sull'anteprima. */
   .composing [data-editor-bar],
@@ -1081,6 +1163,17 @@
   }
   .composing .editor > .stage {
     min-height: 0;
+  }
+  /* Accesso con la tastiera aperta: solo il campo e il pulsante */
+  .composing .editor[data-locked] > .stage,
+  .composing [data-login-note] {
+    display: none;
+  }
+  .composing .editor > [data-panel-login] {
+    flex: 1 1 auto;
+    max-height: none;
+    border-top: 0;
+    border-radius: 0;
   }
   .composing .compose-done,
   .composing .compose-inspire {
@@ -1102,6 +1195,24 @@
     flex: 1 1 auto;
     min-height: 0;
   }
+  .editor[data-locked] {
+    grid-template-columns: minmax(23rem, 31rem) minmax(0, 1fr);
+  }
+  .editor > [data-panel-login] {
+    display: flex;
+    flex-direction: column;
+    order: 1;
+    height: 100%;
+    overflow-y: auto;
+    border-right: 1px solid var(--color-line);
+  }
+}
+/* Prima dell'accesso l'anteprima è solo da guardare. */
+.editor[data-locked] [data-stage-bar] {
+  display: none;
+}
+.editor[data-locked] [data-preview] {
+  touch-action: auto;
 }
 
 /* Telefono in orizzontale (anche con la tastiera aperta): anteprima a sinistra, pannello e
@@ -1148,6 +1259,18 @@
   .composing .editor > [data-panel-right] {
     border-top: 0;
     border-radius: 0;
+  }
+  .editor > [data-panel-login] {
+    grid-area: 1 / 2 / 4 / 3;
+    max-height: none;
+    min-height: 0;
+    border-top: 0;
+    border-left: 1px solid var(--color-line);
+    border-radius: 0;
+  }
+  .composing .editor > [data-panel-login] {
+    grid-area: 1 / 1 / 4 / 3;
+    border-left: 0;
   }
 }
 

@@ -40,6 +40,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: curl, intl, mbstring, pdo_sqlite
           coverage: none
       - run: npm ci
       - name: Lint JavaScript
@@ -67,6 +68,10 @@ jobs:
           check /en/privacy 200
           check /api/counter 200
           check /api/visits 405
+          check /api/account 200
+          check /api/checkout 405
+          check /api/whop 405
+          check /gestione 404
           check /includes/bootstrap.php 404
           check /storage/index.html 404
           check /non-esiste 404

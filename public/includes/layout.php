@@ -30,7 +30,7 @@ function lang_switch(string $page, string $extra = '', bool $keepState = false):
 }
 
 /**
- * @param array{page:string,title:string,description:string,canonical?:string,robots?:string,og_title?:string,og_description?:string,viewport?:string} $o
+ * @param array{page:string,title:string,description:string,canonical?:string,robots?:string,og_title?:string,og_description?:string,viewport?:string,offers?:list<array<string,string>>} $o
  */
 function render_head(array $o): void
 {
@@ -50,7 +50,7 @@ function render_head(array $o): void
 <meta name="description" content="<?= e($o['description']) ?>">
 <meta name="robots" content="<?= e($robots) ?>">
 <link rel="canonical" href="<?= e($canonical) ?>">
-<?php if ($page !== '404') : ?>
+<?php if (!isset($o['canonical'])) : // 404 e pagina privata: non hanno una versione per lingua ?>
 <?php foreach (CITES_LANGS as $alt) : ?>
 <link rel="alternate" hreflang="<?= $alt ?>" href="<?= e(page_url($page, $alt)) ?>">
 <?php endforeach; ?>
@@ -85,8 +85,7 @@ function render_head(array $o): void
         'applicationCategory' => 'DesignApplication',
         'operatingSystem' => 'Web',
         'inLanguage' => ['it', 'en'],
-        'isAccessibleForFree' => true,
-        'offers' => ['@type' => 'Offer', 'price' => '0', 'priceCurrency' => 'EUR'],
+        'offers' => [['@type' => 'Offer', 'name' => t('plan.free'), 'price' => '0', 'priceCurrency' => 'EUR'], ...($o['offers'] ?? [])],
         'author' => ['@type' => 'Person', 'name' => 'Alex Testa', 'url' => CITES_AUTHOR_URL],
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) ?></script>
 </head>
@@ -106,6 +105,7 @@ function render_header(string $page): void
         [$anchor('template'), t('nav.templates'), false],
         [$anchor('come-funziona'), t('nav.how'), false],
         [$anchor('funzioni'), t('nav.features'), false],
+        [$anchor('pro'), t('nav.plans'), false],
         [page_path('create'), t('nav.editor'), false],
     ];
     $navLinks = static function (string $class) use ($links): void {
@@ -166,6 +166,7 @@ function render_footer(): void
         [$home . '#template', t('nav.templates')],
         [$home . '#come-funziona', t('nav.how')],
         [$home . '#funzioni', t('nav.features')],
+        [$home . '#pro', t('nav.plans')],
     ];
     ?>
 <footer class="relative border-t border-line bg-night px-[6%] pb-10 pt-14" data-footer>
@@ -184,7 +185,6 @@ function render_footer(): void
       <nav aria-label="<?= te('footer.project') ?>" class="flex flex-col items-start gap-1">
         <p class="label label-sm mb-1.5 text-blue-3"><?= te('footer.project') ?></p>
         <a class="nav-link py-1.5 text-[0.9375rem] font-bold" href="<?= e(page_path('create')) ?>" data-transition><?= te('footer.create') ?>.</a>
-        <a class="nav-link py-1.5 text-[0.9375rem] font-bold" href="<?= e(CITES_REPO_URL) ?>" rel="noopener"><?= te('footer.code') ?>.</a>
         <a class="nav-link py-1.5 text-[0.9375rem] font-bold" href="<?= e(page_path('privacy')) ?>"><?= te('footer.privacy') ?>.</a>
       </nav>
     </div>

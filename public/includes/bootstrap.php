@@ -8,9 +8,10 @@ declare(strict_types=1);
  */
 
 const CITES_SITE_URL = 'https://cites.alextesta.space';
-const CITES_REPO_URL = 'https://github.com/AlexTesta00/cites';
 const CITES_AUTHOR_URL = 'https://alextesta.space';
 const CITES_TEMPLATE_COUNT = 60;
+// Quanti si possono usare con l'account gratuito (l'elenco è in assets/js/engine/templates.js).
+const CITES_FREE_COUNT = 13;
 const CITES_LANGS = ['it', 'en'];
 
 define('CITES_PUBLIC', dirname(__DIR__));
@@ -47,7 +48,7 @@ function t(string $key, array $vars = []): string
         $dictionaries[$lang] = require __DIR__ . '/i18n/' . $lang . '.php';
     }
     $text = $dictionaries[$lang][$key] ?? $key;
-    $vars += ['n' => CITES_TEMPLATE_COUNT];
+    $vars += ['n' => CITES_TEMPLATE_COUNT, 'free' => CITES_FREE_COUNT, 'more' => CITES_TEMPLATE_COUNT - CITES_FREE_COUNT];
     foreach ($vars as $name => $value) {
         $text = str_replace('{' . $name . '}', (string) $value, $text);
     }
@@ -147,6 +148,7 @@ function icon(string $name, int $size = 20, float $stroke = 1.6): string
         'menu' => '<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>',
         'close' => '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
         'check' => '<path d="m5 12 5 5 9-10"/>',
+        'minus' => '<path d="M6 12h12"/>',
         'eye' => '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
         'phone' => '<rect x="6.5" y="2" width="11" height="20" rx="2.6"/><path d="M10.5 18.5h3"/>',
         'type' => '<path d="M3 19 8 5l5 14M5 14h6"/><path d="M15 12.5c1-1.2 4.5-1.4 4.5 1.3V19M19.5 15.5c-3.2-.4-5 .4-5 2 0 2 3.6 2 5-.6"/>',
@@ -154,6 +156,7 @@ function icon(string $name, int $size = 20, float $stroke = 1.6): string
         'search' => '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
         'chevron-left' => '<path d="M15 6l-6 6 6 6"/>',
         'chevron-right' => '<path d="M9 6l6 6-6 6"/>',
+        'user' => '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
         'github' => '<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>',
     ];
     $inner = $paths[$name] ?? '';

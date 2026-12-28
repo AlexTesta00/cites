@@ -4,9 +4,10 @@
 import { $, $$, finePointer, hasGsap, initCommon, initReveals, reduceMotion } from './app.js';
 import { formatNumber, lang, t } from './i18n.js';
 import { readCounter, recordVisit } from './counter.js';
+import { getFormat } from './engine/formats.js';
 import { prepareFonts, renderPage } from './engine/render.js';
 import { QUOTES, SINGLE_WORD } from './engine/samples.js';
-import { FAMILIES, TEMPLATES, getTemplate, templateName } from './engine/templates.js';
+import { FAMILIES, TEMPLATES, getTemplate, isFree, templateName } from './engine/templates.js';
 
 initCommon();
 recordVisit('home');
@@ -32,14 +33,15 @@ function sampleDoc(template, index, seed = 7) {
   };
 }
 
-/** Disegna un template nel formato post (4:5) su una tela larga cssWidth pixel. */
-async function drawInto(canvas, doc, cssWidth) {
+/** Disegna un template su una tela larga cssWidth pixel; con clean = false c'è la firma del gratuito. */
+async function drawInto(canvas, doc, cssWidth, clean = true) {
   await prepareFonts(doc).catch(() => []);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const scale = (cssWidth * dpr) / 1080;
-  canvas.width = Math.round(1080 * scale);
-  canvas.height = Math.round(1350 * scale);
-  renderPage(canvas.getContext('2d'), doc, 0, { scale, lang, total: 1 });
+  const { w, h } = getFormat(doc.format);
+  const scale = (cssWidth * dpr) / w;
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  renderPage(canvas.getContext('2d'), doc, 0, { scale, lang, total: 1, clean });
 }
 
 const familyLabel = (template) => {
@@ -257,7 +259,11 @@ function templateCarousel() {
     }
     return button;
   };
-  filters.replaceChildren(chip('all', t('family.all'), false), ...FAMILIES.map((item) => chip(item.id, item.name[lang], item.isNew)));
+  filters.replaceChildren(
+    chip('all', t('family.all'), false),
+    chip('free', t('family.free'), false),
+    ...FAMILIES.map((item) => chip(item.id, item.name[lang], item.isNew)),
+  );
 
   // Con molti template la giostra è un anello; con pochi è una fila.
   const circular = () => list.length >= 8;
@@ -351,7 +357,7 @@ function templateCarousel() {
         place(card, offset, Math.abs(Number(card.dataset.offset) - offset) <= 3);
       }
       const name = templateName(template, lang);
-      card.setAttribute('aria-label', offset === 0 ? t('template.use', { name }) : t('template.show', { name }));
+      card.setAttribute('aria-label', t(offset !== 0 ? 'template.show' : isFree(template) ? 'template.use' : 'template.try', { name }));
     });
     for (const [id, card] of cards) {
       if (keep.has(id)) continue;
@@ -360,7 +366,7 @@ function templateCarousel() {
     }
     const current = list[selected];
     nameNode.textContent = templateName(current, lang);
-    familyNode.textContent = familyLabel(current);
+    familyNode.textContent = `${familyLabel(current)} · ${isFree(current) ? t('family.free') : 'Pro'}`;
     indexNode.textContent = pad(selected + 1);
     totalNode.textContent = pad(list.length);
     cta.href = `${createPath}?t=${encodeURIComponent(current.id)}`;
@@ -387,7 +393,7 @@ function templateCarousel() {
     family = button.dataset.filter;
     $$('[data-filter]', filters).forEach((node) => node.setAttribute('aria-pressed', String(node === button)));
     const currentId = list[selected]?.id;
-    const next = family === 'all' ? TEMPLATES : TEMPLATES.filter((item) => item.family === family);
+    const next = family === 'all' ? TEMPLATES : TEMPLATES.filter((item) => (family === 'free' ? isFree(item) : item.family === family));
     const swap = () => {
       list = next;
       const kept = list.findIndex((item) => item.id === currentId);
@@ -487,6 +493,26 @@ function miniCards() {
   observer.observe(host);
 }
 
+/* ---------- Gratis e Pro: la stessa immagine, con e senza firma ---------- */
+
+function plans() {
+  const images = $$('[data-plan-image]');
+  if (!images.length) return;
+  const observer = new IntersectionObserver(
+    async (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      const doc = { ...sampleDoc(getTemplate('penombra'), 0, 5), format: 'wide' };
+      for (const node of images) {
+        const canvas = node.appendChild(document.createElement('canvas'));
+        await drawInto(canvas, doc, node.clientWidth, node.dataset.planImage === 'pro');
+      }
+    },
+    { rootMargin: '500px 0px' },
+  );
+  observer.observe(images[0]);
+}
+
 /* ---------- Comparse ---------- */
 
 function sections() {
@@ -500,6 +526,7 @@ function sections() {
     once: true,
     onEnter: (batch) => gsap.to(batch, { y: 0, autoAlpha: 1, duration: 0.9, stagger: 0.07, ease: 'expo.out', overwrite: true }),
   });
+  gsap.from('[data-plan]', { y: 40, autoAlpha: 0, duration: 1.1, stagger: 0.12, ease: 'expo.out', scrollTrigger: { trigger: '[data-plans]', start: 'top 88%', once: true } });
   gsap.from('[data-tpl-filters] > *', { y: 16, autoAlpha: 0, duration: 0.7, stagger: 0.035, ease: 'expo.out', scrollTrigger: { trigger: '[data-tpl-filters]', start: 'top 92%', once: true } });
   gsap.from('[data-carousel]', { y: 60, autoAlpha: 0, duration: 1.2, ease: 'expo.out', scrollTrigger: { trigger: '[data-carousel]', start: 'top 90%', once: true } });
 }
@@ -509,4 +536,5 @@ heroDeck();
 stats();
 templateCarousel();
 miniCards();
+plans();
 sections();

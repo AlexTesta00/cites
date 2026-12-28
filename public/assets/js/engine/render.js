@@ -13,7 +13,7 @@ import {
 } from './decor.js';
 import { autoMarks, displayWords, punctuationSpan, smarten, tokenize } from './text.js';
 import { REF_SIZE, fitText, placeLines } from './layout.js';
-import { between, seeded, wobble } from './random.js';
+import { between, randomSeed, seeded, wobble } from './random.js';
 import { getTemplate, isDots, isNight } from './templates.js';
 import {
   NIGHT_AUTHORS, adjustNightBox, bottomRowTop, boxFont, boxWordWidth, clearBottomRow, drawBoxWord, drawGhostWord, drawNightAuthor,
@@ -22,6 +22,7 @@ import {
 import {
   ACCENT, ACCENT_DARK, dotsAuthorHeight, dotsBox, dotsLayout, drawDotsAuthor, drawDotsBehind, drawDotsDetails, drawDotsGhost, paintDots, snapToPixels,
 } from './dots.js';
+import { drawSignature, drawWatermark } from './watermark.js';
 
 const DEG = Math.PI / 180;
 
@@ -76,6 +77,9 @@ export function fontsFor(doc) {
     [s.font, { weight: s.weight }],
     [FONTS.garamond, { weight: 400 }],
     [FONTS.garamond, { weight: 400, italic: true }],
+    // Firma e filigrana dell'account gratuito (vedi watermark.js).
+    [FONTS.montserrat, { weight: 700 }],
+    [FONTS.montserrat, { weight: 800 }],
   ];
   if (s.font.italic) list.push([s.font, { italic: true, weight: s.weight }], [s.font, { italic: true }]);
   if (['hand', 'note'].includes(t.author) || t.decor.includes('date') || s.arrow) list.push([FONTS.caveat, {}]);
@@ -389,9 +393,11 @@ function authorSizeFor(style, size, W) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {object} doc stato completo del documento
  * @param {number} pageIndex
- * @param {{scale:number, lang?:string, total?:number}} options
+ * @param {{scale:number, lang?:string, total?:number, clean?:boolean, stamp?:number}} options
+ *   clean: senza firma né filigrana (solo Pro, miniature ed esempi della home); stamp: disegno della filigrana,
+ *   nuovo per ogni immagine scaricata. Senza, è quello dell'anteprima.
  */
-export function renderPage(ctx, doc, pageIndex, { scale, lang = 'it', total = 1 }) {
+export function renderPage(ctx, doc, pageIndex, { scale, lang = 'it', total = 1, clean = false, stamp = null }) {
   const fmt = getFormat(doc.format);
   const W = fmt.w;
   const H = fmt.h;
@@ -420,6 +426,10 @@ export function renderPage(ctx, doc, pageIndex, { scale, lang = 'it', total = 1 
   // Grana sopra a tutto: lega l'inchiostro alla carta (sulle carte Notte è una grana chiara da pellicola).
   if (s.paper.film) paintFilm(ctx, { x: 0, y: 0, w: W, h: H }, s.paper.film, seeded(seed, 'post', pageIndex));
   else paintGrain(ctx, { x: 0, y: 0, w: W, h: H }, s.dark ? 0.12 : 0.22, seeded(seed, 'post', pageIndex));
+  if (!clean) {
+    drawWatermark(ctx, { W, H, scale, look: `${t.id}|${s.paperId}|${fmt.id}`, stamp: stamp ?? seed, keep: stamp === null });
+    drawSignature(ctx, signaturePlace(s, geo, doc, fmt, total));
+  }
   ctx.restore();
 
   return { width: W, height: H, scale, geo, words };
@@ -915,16 +925,31 @@ function drawNightExtras(ctx, s, { sheet, fmt, pageIndex, total, doc, rand, part
   drawNightDetails(ctx, s, { sheet, fmt, pageIndex, total, em });
 }
 
+/** Posto e colore della firma "cites": sul foglio oppure, se il foglio è un oggetto appoggiato e finisce prima, sul piano. */
+function signaturePlace(s, geo, doc, fmt, total) {
+  const unit = Math.min(fmt.w, fmt.h) / 1080;
+  // Nei template a puntini l'angolo ha una crocetta: la firma le sta sopra, in riga con il margine.
+  const inset = isDots(s.template) ? 14 * unit : 0;
+  const bottom = fmt.safe ? fmt.h - fmt.safe.bottom - fmt.h * 0.012 : fmt.h - fmt.h * 0.0385 - inset;
+  const object = s.template.surface === 'object';
+  const onSheet = !object || bottom - 24 * unit < geo.cy + geo.h / 2;
+  const under = onSheet ? s.paper : DESKS[s.template.desk] ?? PAPERS.gray;
+  // Con il nome di chi scrive o la freccia l'angolo è già occupato: la firma sale lungo il bordo.
+  const upright = Boolean((doc.handle ?? '').trim()) || (s.arrow && total > 1);
+  const edge = object && onSheet ? Math.min(fmt.w, geo.cx + geo.w / 2) : fmt.w;
+  return { unit, right: upright ? edge : edge - inset, bottom, dark: luminance(under.base) < 0.4, upright };
+}
+
 /* ---------- Uscite ---------- */
 
 /** Disegna una pagina su un canvas nuovo, alla scala indicata (1 = dimensioni Instagram). */
-export function renderToCanvas(doc, pageIndex, { scale = 1, lang = 'it', canvas } = {}) {
+export function renderToCanvas(doc, pageIndex, { scale = 1, lang = 'it', canvas, clean = false } = {}) {
   const fmt = getFormat(doc.format);
   const target = canvas ?? document.createElement('canvas');
   target.width = Math.round(fmt.w * scale);
   target.height = Math.round(fmt.h * scale);
   const ctx = target.getContext('2d');
-  const result = renderPage(ctx, doc, pageIndex, { scale, lang, total: doc.pages.length });
+  const result = renderPage(ctx, doc, pageIndex, { scale, lang, total: doc.pages.length, clean, stamp: randomSeed() });
   return { canvas: target, result };
 }
 

@@ -1,0 +1,243 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Account: codici, limiti, sessioni, Pro, posta e avvisi di Whop. Incluso da run.php, che fornisce $check.
+ */
+
+require_once __DIR__ . '/../../public/includes/session.php';
+require_once __DIR__ . '/../../public/includes/Mail.php';
+
+/** Una risposta HTTP finta per WhopCheckout. */
+$fakePost = static function (int $status, array $answer, ?array &$sent) : Closure {
+    return static function (string $url, array $body, string $key) use ($status, $answer, &$sent): array {
+        $sent = ['url' => $url, 'body' => $body, 'key' => $key];
+        return [$status, (string) json_encode($answer)];
+    };
+};
+
+echo 'Email' . PHP_EOL;
+$check('maiuscole e spazi non contano', Accounts::normalizeEmail('  Anna.Rossi@Example.COM ') === 'anna.rossi@example.com');
+$check('accetta il segno +', Accounts::normalizeEmail('anna+cites@example.com') === 'anna+cites@example.com');
+$check('dominio con accenti', Accounts::normalizeEmail('ciao@perché.it') === 'ciao@xn--perch-fsa.it');
+foreach (['', 'anna', 'anna@', '@example.com', 'anna@example', 'anna@exa mple.com', "anna@example.com\r\nBcc: tutti@example.com", '"a b"@example.com', 'anna@example..com', str_repeat('a', 65) . '@example.com'] as $wrong) {
+    $check('respinge ' . json_encode($wrong), Accounts::normalizeEmail($wrong) === null);
+}
+
+echo 'Codici' . PHP_EOL;
+$now = 1_800_000_000;
+$net = '203.0.113.7';
+$db = new Accounts(':memory:');
+$first = $db->newCode('anna@example.com', $net, 90, $now);
+$check('sei cifre', $first['status'] === 'ok' && preg_match('/^\d{6}$/D', $first['code']) === 1);
+$wait = $db->newCode('anna@example.com', $net, 90, $now + 10);
+$check('subito dopo bisogna aspettare', $wait === ['status' => 'wait', 'seconds' => Accounts::RESEND_SECONDS - 10]);
+$wrong = $first['code'] === '000000' ? '111111' : '000000';
+$check('codice sbagliato: dice quanti tentativi restano', $db->checkCode('anna@example.com', $wrong, $now + 20) === ['status' => 'wrong', 'left' => 4]);
+$check('il codice vale solo per la sua email', $db->checkCode('bruno@example.com', $first['code'], $now + 20) === ['status' => 'expired']);
+$enter = $db->checkCode('anna@example.com', $first['code'], $now + 30);
+$check('codice giusto: nasce l’account, senza Pro', $enter['status'] === 'ok' && $enter['user']['email'] === 'anna@example.com' && (int) $enter['user']['pro'] === 0 && (int) $enter['user']['joined_at'] === $now + 30);
+$check('un codice vale una volta sola', $db->checkCode('anna@example.com', $first['code'], $now + 31) === ['status' => 'expired']);
+
+$second = $db->newCode('anna@example.com', $net, 90, $now + 100);
+$check('scade dopo dieci minuti', $db->checkCode('anna@example.com', $second['code'], $now + 100 + 601) === ['status' => 'expired']);
+$third = $db->newCode('anna@example.com', $net, 90, $now + 800);
+$fourth = $db->newCode('anna@example.com', $net, 90, $now + 860);
+$check('il codice nuovo sostituisce il vecchio', $third['code'] === $fourth['code'] || $db->checkCode('anna@example.com', $third['code'], $now + 861)['status'] === 'wrong');
+$again = $db->checkCode('anna@example.com', $fourth['code'], $now + 862);
+$check('chi torna ritrova lo stesso account', $again['status'] === 'ok' && $again['user']['id'] === $enter['user']['id'] && (int) $again['user']['joined_at'] === $now + 30);
+
+$fifth = $db->newCode('anna@example.com', $net, 90, $now + 1000);
+$wrong = $fifth['code'] === '000000' ? '111111' : '000000';
+for ($i = 0; $i < Accounts::MAX_ATTEMPTS; $i++) {
+    $last = $db->checkCode('anna@example.com', $wrong, $now + 1001);
+}
+$check('dopo cinque errori nemmeno il codice giusto vale', $last === ['status' => 'expired'] && $db->checkCode('anna@example.com', $fifth['code'], $now + 1002) === ['status' => 'expired']);
+
+echo 'Limiti agli invii' . PHP_EOL;
+$db = new Accounts(':memory:');
+$results = [];
+for ($i = 0; $i < Accounts::DAILY_PER_EMAIL + 1; $i++) {
+    $results[] = $db->newCode('anna@example.com', $net, 1000, $now + $i * 60)['status'];
+}
+$check('otto codici al giorno per la stessa email', array_count_values($results) === ['ok' => Accounts::DAILY_PER_EMAIL, 'too_many' => 1]);
+$check('il giorno dopo si riparte', $db->newCode('anna@example.com', $net, 1000, $now + 86400)['status'] === 'ok');
+
+$db = new Accounts(':memory:');
+$results = [];
+for ($i = 0; $i < 25; $i++) {
+    $results[] = $db->newCode("persona$i@example.com", $net, 90, $now)['status'];
+}
+$check('una rete sola non finisce le email di tutti', array_count_values($results) === ['ok' => 22, 'too_many' => 3]);
+$check('da un’altra rete si entra ancora', $db->newCode('carla@example.com', '198.51.100.4', 90, $now)['status'] === 'ok');
+
+$db = new Accounts(':memory:');
+$results = [];
+for ($i = 0; $i < 8; $i++) {
+    $results[] = $db->newCode("persona$i@example.com", "198.51.100.$i", 5, $now)['status'];
+}
+$check('mai più email di quante ne manda la casella', array_count_values($results) === ['ok' => 5, 'full' => 3]);
+$db->cancelCode('persona0@example.com', '198.51.100.0', $now);
+$check('un invio non riuscito non conta', $db->newCode('persona0@example.com', '198.51.100.0', 5, $now)['status'] === 'ok');
+
+echo 'Sessioni' . PHP_EOL;
+$db = new Accounts(':memory:');
+$anna = $db->checkCode('anna@example.com', $db->newCode('anna@example.com', $net, 90, $now)['code'], $now)['user'];
+$token = $db->openSession((int) $anna['id'], $now);
+$session = $db->session($token, $now + 60);
+$check('il gettone riporta all’account', $session !== null && $session['user']['id'] === $anna['id'] && !$session['renewed']);
+$check('un gettone inventato non vale', $db->session(str_repeat('A', 43), $now) === null && $db->session("' OR 1=1 --", $now) === null && $db->session('', $now) === null);
+$check('usandola la scadenza si sposta', $db->session($token, $now + 2 * 86400)['renewed'] === true && $db->session($token, $now + 181 * 86400) !== null);
+$check('senza usarla scade', $db->session($token, $now + 181 * 86400 + (Accounts::SESSION_DAYS + 1) * 86400) === null);
+$token = $db->openSession((int) $anna['id'], $now);
+$db->closeSession($token);
+$check('uscendo non vale più', $db->session($token, $now + 1) === null);
+$token = $db->openSession((int) $anna['id'], $now);
+$db->deleteUser((int) $anna['id']);
+$check('cancellato l’account non resta niente', $db->session($token, $now + 1) === null && $db->userByEmail('anna@example.com') === null && $db->totals() === ['joined' => 0, 'pro' => 0, 'bought' => 0]);
+$bruno = $db->checkCode('bruno@example.com', $db->newCode('bruno@example.com', $net, 90, $now)['code'], $now)['user'];
+$check('il numero di chi si cancella non passa a un altro', (int) $bruno['id'] > (int) $anna['id']);
+
+echo 'Pro' . PHP_EOL;
+$db->givePro('carla@example.com', 'gift', null, $now);
+$check('si può dare a chi non è mai entrato', (int) $db->userByEmail('carla@example.com')['pro'] === 1 && $db->totals() === ['joined' => 1, 'pro' => 1, 'bought' => 0]);
+$carla = $db->checkCode('carla@example.com', $db->newCode('carla@example.com', $net, 90, $now)['code'], $now)['user'];
+$check('lo trova al primo accesso', (int) $carla['pro'] === 1 && $db->totals()['joined'] === 2);
+$db->takePro('carla@example.com');
+$check('tolto il Pro l’account resta', (int) $db->userByEmail('carla@example.com')['pro'] === 0);
+$db->givePro('dario@example.com', 'gift', null, $now);
+$db->takePro('dario@example.com');
+$check('di chi non era mai entrato non resta niente', $db->userByEmail('dario@example.com') === null);
+$db->givePro('bruno@example.com', 'gift', null, $now + 5);
+$check('l’elenco va dal più recente', array_column($db->proUsers(), 'email') === ['bruno@example.com'] && array_column($db->latestFree(10), 'email') === ['carla@example.com']);
+
+echo 'Prezzo' . PHP_EOL;
+$launch = strtotime('2026-12-29T12:00:00+01:00');
+$check('lancio per i primi cento', ProOffer::isLaunch(99, $launch) && !ProOffer::isLaunch(100, $launch));
+$check('lancio fino al 31 gennaio compreso', ProOffer::isLaunch(0, strtotime('2027-01-31T23:59:59+01:00')) && !ProOffer::isLaunch(0, strtotime('2027-02-01T00:00:00+01:00')));
+$check('scritto come si usa nelle due lingue', ProOffer::price(ProOffer::LAUNCH, 'it') === "9,99\u{00A0}€" && ProOffer::price(ProOffer::FULL, 'en') === '€14.99');
+
+echo 'Impostazioni' . PHP_EOL;
+$empty = Settings::from([], '/niente');
+$check('senza config.ini niente posta, proprietario o acquisto', $empty->mail['transport'] === 'off' && !$empty->canSell() && !$empty->isOwner(''));
+$check('così la posta non è pronta', !(new Mailer($empty->mail, '/niente'))->isReady());
+$whop = ['enabled' => 'si', 'api_key' => 'chiave', 'webhook_secret' => 'ws_prova', 'launch_variant' => 'plan_lancio', 'full_variant' => 'plan_pieno'];
+$full = Settings::from(['owners' => ' Capo@Example.com, non valida, due@example.com', 'whop' => $whop], '/niente');
+$check('riconosce il proprietario', $full->owners === ['capo@example.com', 'due@example.com'] && $full->isOwner('capo@example.com'));
+$check('acquisto aperto solo se acceso e completo', $full->canSell() && !Settings::from(['whop' => ['enabled' => 'no'] + $whop], '/')->canSell() && !Settings::from(['whop' => ['webhook_secret' => ''] + $whop], '/')->canSell());
+$folder = sys_get_temp_dir() . '/cites-config-' . bin2hex(random_bytes(4));
+mkdir($folder);
+$odd = 'a;b#c$d{e}f!g&h|i"j\'k(l)=m\\n%o';
+file_put_contents($folder . '/config.ini', "\xEF\xBB\xBF; commento\r\nowners = \"capo@example.com\"\r\n[mail]\r\nuser = \"info@example.com\"\r\npassword = \"$odd\"\r\n");
+$written = Settings::load($folder);
+$check('legge il file compilato a mano, password strane comprese', $written->owners === ['capo@example.com'] && $written->mail['password'] === $odd && $written->mail['transport'] === 'smtp' && $written->mail['from'] === 'info@example.com' && $written->mail['port'] === 465);
+file_put_contents($folder . '/config.ini', "owners = \"capo@example.com\"\n[mail\npassword = \"abc\"\n");
+$check('scritto male non spegne il sito', Settings::load($folder)->mail['transport'] === 'off');
+$written->report("prova per anna@example.com\nseconda riga");
+$check('i problemi si leggono in un file, senza indirizzi email', preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d prova per … seconda riga\R$/uD', (string) file_get_contents($folder . '/errori.log')) === 1);
+array_map(unlink(...), glob($folder . '/*'));
+rmdir($folder);
+
+echo 'Whop: pagamento' . PHP_EOL;
+$sent = null;
+$page = (new WhopCheckout($full->whop, $fakePost(200, ['purchase_url' => 'https://whop.com/checkout/plan_lancio?session=ch_1'], $sent)))->create(7, 'plan_lancio', 'https://cites.alextesta.space/crea?pro=ok');
+$check('crea la pagina di pagamento', $page === 'https://whop.com/checkout/plan_lancio?session=ch_1');
+$check('manda variante, ritorno e account', $sent === ['url' => 'https://api.whop.com/api/v1/checkout_configurations', 'body' => ['variant_id' => 'plan_lancio', 'redirect_url' => 'https://cites.alextesta.space/crea?pro=ok', 'metadata' => ['cites_user' => '7']], 'key' => 'chiave']);
+$sandbox = Settings::from(['whop' => ['sandbox' => 'si', 'account_id' => 'biz_1'] + $whop], '/')->whop;
+$page = (new WhopCheckout($sandbox, $fakePost(200, ['purchase_url' => '/checkout/plan_pieno'], $sent)))->create(7, 'plan_pieno', 'https://cites.alextesta.space/crea?pro=ok');
+$check('ambiente di prova', $page === 'https://sandbox.whop.com/checkout/plan_pieno' && str_starts_with($sent['url'], 'https://sandbox-api.whop.com/') && $sent['body']['account_id'] === 'biz_1');
+foreach ([[401, ['error' => ['message' => 'no']]], [200, ['purchase_url' => 'https://esempio.it/whop.com/']], [200, []]] as [$status, $answer]) {
+    try {
+        (new WhopCheckout($full->whop, $fakePost($status, $answer, $sent)))->create(7, 'plan_pieno', '');
+        $check('risposta non valida respinta', false);
+    } catch (RuntimeException $error) {
+        $check('risposta non valida respinta', !str_contains($error->getMessage(), 'chiave'));
+    }
+}
+
+echo 'Whop: firma degli avvisi' . PHP_EOL;
+// Esempio pubblicato nella documentazione di Whop.
+$secret = 'ws_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+$id = 'msg_bQPHmO2eBnHYtWWuxAN9K3Xd';
+$body = '{"id":"msg_bQPHmO2eBnHYtWWuxAN9K3Xd","type":"payment.succeeded","api_version":"v1"}';
+$signature = 'v1,046B11XXOpx7zrQSTM+XYW8FwYZ+NqHCuvMDAF5Wr/A=';
+$check('l’esempio di Whop è valido', WhopNotice::isAuthentic($secret, $id, '1786381404', $signature, $body, 1786381404 + 60));
+$check('anche tra più firme', WhopNotice::isAuthentic($secret, $id, '1786381404', 'v1,AAAA ' . $signature, $body, 1786381404));
+$check('un corpo cambiato no', !WhopNotice::isAuthentic($secret, $id, '1786381404', $signature, $body . ' ', 1786381404));
+$check('un avviso vecchio no', !WhopNotice::isAuthentic($secret, $id, '1786381404', $signature, $body, 1786381404 + 301));
+$check('senza segreto nelle impostazioni no', !WhopNotice::isAuthentic('', $id, '1786381404', 'v1,' . base64_encode(hash_hmac('sha256', $id . '.1786381404.' . $body, '', true)), $body, 1786381404));
+
+echo 'Whop: cosa cambia' . PHP_EOL;
+$db = new Accounts(':memory:');
+$anna = $db->checkCode('anna@example.com', $db->newCode('anna@example.com', $net, 90, $now)['code'], $now)['user'];
+$variants = ['plan_lancio', 'plan_pieno'];
+$isPro = static fn (string $email): bool => (int) ($db->userByEmail($email)['pro'] ?? 0) === 1;
+$paid = ['type' => 'payment.succeeded', 'data' => ['id' => 'pay_1', 'variant_id' => 'plan_lancio', 'customer_email' => 'altra@example.com', 'metadata' => ['cites_user' => (string) $anna['id']]]];
+$check('il pagamento accende il Pro sull’account che ha comprato', WhopNotice::apply($db, $paid, $variants, $now) === 'given' && $isPro('anna@example.com') && $db->userByEmail('altra@example.com') === null && $db->totals()['bought'] === 1);
+$refund = static fn (string $status, float $amount, string $payment = 'pay_1'): array => ['type' => 'refund.updated', 'data' => ['status' => $status, 'amount' => $amount, 'payment' => ['id' => $payment, 'total' => 9.99]]];
+$check('rimborso in corso o parziale: il Pro resta', WhopNotice::apply($db, $refund('pending', 9.99), $variants, $now) === 'ignored' && WhopNotice::apply($db, $refund('succeeded', 3), $variants, $now) === 'ignored' && $isPro('anna@example.com'));
+$check('rimborso intero: il Pro finisce', WhopNotice::apply($db, $refund('succeeded', 9.99), $variants, $now) === 'taken' && !$isPro('anna@example.com'));
+WhopNotice::apply($db, $paid, $variants, $now);
+// Dalle versioni più recenti il rimborso porta solo il codice del pagamento, e gli importi sono oggetti.
+$native = static fn (string $amount): array => ['type' => 'refund.created', 'data' => ['status' => 'succeeded', 'payment_id' => 'pay_1', 'amount' => ['amount' => $amount, 'currency' => 'eur', 'decimals' => 2]]];
+$check('rimborso nel formato nuovo, parziale: il Pro resta', WhopNotice::apply($db, $native('3.00'), $variants, $now) === 'ignored' && $isPro('anna@example.com'));
+$check('rimborso nel formato nuovo, intero: il Pro finisce', WhopNotice::apply($db, $native('9.99'), $variants, $now) === 'taken' && !$isPro('anna@example.com'));
+WhopNotice::apply($db, $paid, $variants, $now);
+$dispute = ['type' => 'dispute.created', 'data' => ['inquiry' => false, 'status' => 'needs_response', 'payment' => ['id' => 'pay_1']]];
+$check('una richiesta di informazioni non toglie il Pro', WhopNotice::apply($db, ['type' => 'dispute.created', 'data' => ['inquiry' => true, 'payment' => ['id' => 'pay_1']]], $variants, $now) === 'ignored' && $isPro('anna@example.com'));
+$check('una contestazione sì', WhopNotice::apply($db, $dispute, $variants, $now) === 'taken' && !$isPro('anna@example.com'));
+$check('se viene vinta il Pro torna', WhopNotice::apply($db, ['type' => 'dispute.updated', 'data' => ['status' => 'won', 'payment' => ['id' => 'pay_1']]], $variants, $now) === 'returned' && $isPro('anna@example.com'));
+$direct = ['type' => 'payment.succeeded', 'data' => ['id' => 'pay_2', 'variant_id' => 'plan_pieno', 'customer_email' => 'Bruno@Example.com', 'metadata' => null]];
+$check('chi compra direttamente su Whop ha il Pro sulla sua email', WhopNotice::apply($db, $direct, $variants, $now) === 'given' && $isPro('bruno@example.com'));
+$other = ['type' => 'payment.succeeded', 'data' => ['id' => 'pay_3', 'variant_id' => 'plan_altro', 'customer_email' => 'carla@example.com', 'metadata' => null]];
+$check('un altro prodotto venduto su Whop non dà niente', WhopNotice::apply($db, $other, $variants, $now) === 'ignored' && !$isPro('carla@example.com'));
+$check('un avviso sconosciuto o vuoto non fa danni', WhopNotice::apply($db, [], $variants, $now) === 'ignored' && WhopNotice::apply($db, ['type' => 'payout.created', 'data' => ['id' => 'x']], $variants, $now) === 'ignored');
+$db->givePro('dario@example.com', 'gift', null, $now);
+$check('il Pro regalato non dipende dai pagamenti', !$db->takeProByPayment('') && $isPro('dario@example.com'));
+$count = 0;
+$work = static function () use (&$count): void {
+    $count++;
+};
+$check('un avviso ripetuto vale una volta', $db->once('msg_1', $now, $work) && !$db->once('msg_1', $now + 5, $work) && $count === 1);
+try {
+    $db->once('msg_2', $now, static fn () => throw new RuntimeException('prova'));
+} catch (RuntimeException) {
+}
+$check('se qualcosa va storto si può riprovare', $db->once('msg_2', $now, $work) && $count === 2);
+
+echo 'Posta' . PHP_EOL;
+$message = LoginMail::compose('042917', 'it', 10);
+$check('il codice è già nell’oggetto', $message['subject'] === '042917 è il tuo codice per Cites' && str_contains($message['text'], "\n042917\n") && str_contains($message['html'], '>042917<'));
+$check('in inglese', LoginMail::compose('042917', 'en', 10)['subject'] === '042917 is your Cites code');
+$box = ['transport' => 'smtp', 'host' => '127.0.0.1', 'port' => 1, 'secure' => 'none', 'user' => 'info@example.com', 'password' => 'segreta', 'from' => 'info@example.com', 'name' => 'Cites'];
+$raw = (new Mailer($box, ''))->build('anna@example.com', $message);
+[$head, $rest] = explode("\r\n\r\n", $raw, 2);
+$check('intestazioni complete e in ASCII', preg_match('/^[\x20-\x7e\r\n]+$/D', $head) === 1 && str_contains($head, "\r\nTo: <anna@example.com>\r\n") && str_contains($head, 'Subject: =?UTF-8?B?' . base64_encode($message['subject']) . '?='));
+$check('solo CRLF e righe corte', preg_match('/(?<!\r)\n|\r(?!\n)/', $raw) === 0 && max(array_map(strlen(...), explode("\r\n", $raw))) <= 998);
+$check('testo e HTML', preg_match_all('/^Content-Type: text\/(plain|html); charset=utf-8\r$/m', $rest) === 2);
+try {
+    (new Mailer($box, ''))->build("anna@example.com\r\nBcc: tutti@example.com", $message);
+    $check('un indirizzo con un a capo viene respinto', false);
+} catch (MailException) {
+    $check('un indirizzo con un a capo viene respinto', true);
+}
+try {
+    (new Mailer($box, ''))->send('anna@example.com', $message);
+    $check('casella irraggiungibile: errore senza password', false);
+} catch (MailException $error) {
+    $check('casella irraggiungibile: errore senza password', !str_contains($error->getMessage(), 'segreta'));
+}
+$check('senza password non prova nemmeno', !(new Mailer(['password' => ''] + $box, ''))->isReady());
+
+echo 'Indirizzi' . PHP_EOL;
+$rules = (string) file_get_contents(CITES_PUBLIC . '/.htaccess');
+$router = (string) file_get_contents(dirname(CITES_PUBLIC) . '/dev/router.php');
+foreach (['gestione' => 'gestione.php', 'api/account' => 'api/account.php', 'api/checkout' => 'api/checkout.php', 'api/whop' => 'api/whop.php'] as $path => $target) {
+    $check("/$path funziona online e in locale", str_contains($rules, "RewriteRule ^$path/?$ $target [L,QSA]") && str_contains($router, "'/$path' => ['$target', []]") && is_file(CITES_PUBLIC . '/' . $target));
+    $check("/$path non resta in nessuna cache", preg_match('/<FilesMatch "\^\(([a-z|]+)\)\\\\\.php\$">\s+Header set Cache-Control "private, no-store"/', $rules, $match) === 1 && in_array(basename($target, '.php'), explode('|', $match[1]), true));
+}
+$check('gli account stanno fuori dal sito', !str_starts_with((new ReflectionMethod(Settings::class, 'defaultDir'))->invoke(null), CITES_PUBLIC));
+$check('e fuori da git', str_contains((string) file_get_contents(dirname(CITES_PUBLIC) . '/.gitignore'), "\ndata/\n"));
+$example = Settings::from((array) parse_ini_file(dirname(CITES_PUBLIC) . '/dev/config.example.ini', true, INI_SCANNER_RAW), '/');
+$check('il modello delle impostazioni è valido e senza segreti', $example->owners === [] && $example->mail['transport'] === 'smtp' && $example->mail['password'] === '' && $example->whop['api_key'] === '' && $example->whop['webhook_secret'] === '' && !$example->canSell());

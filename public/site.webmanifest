@@ -1,7 +1,7 @@
 {
   "name": "Cites · Crea la tua citazione",
   "short_name": "Cites",
-  "description": "Generatore gratuito di citazioni in stile pagina di libro, per storie e post Instagram.",
+  "description": "Citazioni in stile pagina di libro, per storie e post Instagram.",
   "lang": "it",
   "start_url": "/crea",
   "scope": "/",

@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/bootstrap.php';
 require __DIR__ . '/includes/layout.php';
+require __DIR__ . '/includes/session.php';
 
+$offer = pro_offer(cites_lang());
 render_head([
     'page' => 'home',
     'title' => t('meta.home.title'),
     'description' => t('meta.home.description'),
+    'offers' => $offer['open'] ? [['@type' => 'Offer', 'name' => 'Cites Pro', 'price' => number_format($offer['launch'] ? ProOffer::LAUNCH : ProOffer::FULL, 2, '.', ''), 'priceCurrency' => 'EUR']] : [],
 ]);
 render_header('home');
 
@@ -53,7 +56,7 @@ $dot = '<span class="text-blue-2">.</span>';
         </ul>
       </div>
 
-      <div class="relative h-[27rem] min-w-0 flex-[1_1_28.75rem] rise sm:h-[34rem] lg:h-[40rem]" style="--d:0.3s" role="group" aria-roledescription="<?= te('hero.deck.role') ?>" aria-label="<?= te('hero.deck') ?>" data-deck>
+      <div class="relative h-[27rem] min-w-0 flex-[1_1_28.75rem] rise sm:h-[34rem] lg:top-14 lg:h-[40rem]" style="--d:0.3s" role="group" aria-roledescription="<?= te('hero.deck.role') ?>" aria-label="<?= te('hero.deck') ?>" data-deck>
         <div class="float absolute inset-0 [perspective:1600px]" style="--dur:8s">
           <div class="tilt absolute left-1/2 top-1/2 size-0" data-deck-tilt>
             <div class="deck-card" data-deck-card></div>
@@ -220,7 +223,56 @@ foreach ($features as [$iconName, $title, $text]) :
     </ul>
   </section>
 
-  <!-- (05) Chiusura: orizzonte blu e nastro di autori -->
+  <!-- (05) Gratis e Pro: la stessa immagine con e senza firma -->
+  <section id="pro" class="relative scroll-mt-4 overflow-hidden border-t border-line px-[6%] py-28 lg:py-[7.5rem]" aria-labelledby="plan-title">
+    <div class="relative flex flex-wrap items-end justify-between gap-8">
+      <div class="flex min-w-0 flex-[1_1_32.5rem] flex-col gap-[18px]">
+        <p class="label" data-reveal><?= te('plan.label') ?></p>
+        <h2 id="plan-title" class="display text-[clamp(2.625rem,5.6vw,5.25rem)]" data-split><?= te('plan.title') ?><?= $dot ?></h2>
+        <p class="lead max-w-[32em]" data-reveal><?= te('plan.lead') ?></p>
+      </div>
+      <p aria-hidden="true" class="outline-num hidden text-[clamp(6rem,11vw,10rem)] sm:block" data-reveal>05</p>
+    </div>
+    <?php
+    $plans = [
+        ['free', t('plan.free'), cites_lang() === 'en' ? '€0' : "0\u{00A0}€", t('plan.free.price'), [t('plan.free.templates'), t('plan.free.tools')], t('plan.free.mark')],
+        ['pro', 'Cites Pro', $offer['price'], $offer['launch'] ? t('pro.launch', ['full' => $offer['full'], 'seats' => (string) ProOffer::LAUNCH_SEATS]) : t('pro.once'), [t('pro.point.templates'), t('pro.point.clean'), t('pro.point.once')], ''],
+    ];
+?>
+    <div class="relative mt-14 grid gap-5 lg:grid-cols-2" data-plans>
+      <?php foreach ($plans as [$plan, $name, $price, $priceNote, $points, $limit]) : ?>
+      <article class="glass flex flex-col overflow-hidden<?= $plan === 'pro' ? ' border-blue-2' : '' ?>" aria-labelledby="plan-<?= $plan ?>" data-plan>
+        <div class="plan-image" role="img" aria-label="<?= te("plan.$plan.image") ?>" data-plan-image="<?= $plan ?>"></div>
+        <div class="flex flex-1 flex-col gap-6 p-6 sm:p-8">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+            <h3 id="plan-<?= $plan ?>" class="text-[1.375rem] font-bold tracking-[-0.02em]"><?= e($name) ?></h3>
+            <p class="text-[2.75rem] font-extrabold leading-none tracking-[-0.04em]"><?= e($price) ?></p>
+          </div>
+          <ul class="flex flex-col gap-2.5">
+            <?php foreach ($points as $point) : ?>
+            <li class="flex items-start gap-3 text-base font-light leading-[1.45] text-soft"><span class="mt-0.5 text-blue-3"><?= icon('check', 18, 2.2) ?></span><?= e($point) ?></li>
+            <?php endforeach; ?>
+            <?php if ($limit !== '') : ?>
+            <li class="flex items-start gap-3 text-base font-light leading-[1.45] text-muted"><span class="mt-0.5"><?= icon('minus', 18, 2.2) ?></span><?= e($limit) ?></li>
+            <?php endif; ?>
+          </ul>
+          <div class="mt-auto flex flex-col gap-3.5 border-t border-line pt-6">
+            <p class="text-[0.8125rem] leading-[1.45] text-muted"><?= e($priceNote) ?></p>
+            <?php if ($plan === 'free') : ?>
+            <a class="btn btn-solid btn-knob btn-lg" href="<?= e($create) ?>" data-transition><?= te('plan.free.cta') ?><?= $knob ?></a>
+            <?php elseif ($offer['open']) : ?>
+            <a class="btn btn-solid btn-knob btn-lg" href="<?= e($create) ?>?pro=1" data-transition><?= te('pro.buy') ?><?= $knob ?></a>
+            <?php else : ?>
+            <button type="button" class="btn btn-ghost btn-lg" disabled><?= te('pro.soon') ?></button>
+            <?php endif; ?>
+          </div>
+        </div>
+      </article>
+      <?php endforeach; ?>
+    </div>
+  </section>
+
+  <!-- (06) Chiusura: orizzonte blu e nastro di autori -->
   <section id="crea" class="relative flex min-h-[48.75rem] flex-col items-center gap-8 overflow-hidden border-t border-line px-[6%] pt-[8.75rem] text-center" aria-labelledby="cta-title">
     <div class="scene" aria-hidden="true">
       <div class="dust" data-dust data-seed="23" data-count="48" data-y0="4" data-y1="74"></div>

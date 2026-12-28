@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { inflateRawSync } from 'node:zlib';
 import { decodeDoc, encodeDoc } from '../../public/assets/js/editor/share.js';
 import { createDoc, sanitizeDoc } from '../../public/assets/js/editor/state.js';
+import { DEFAULT_TEMPLATE } from '../../public/assets/js/engine/templates.js';
 
 const sample = () => {
   const doc = createDoc({ text: 'L’unica gioia al mondo è cominciare.', author: 'Cesare Pavese', work: 'Il mestiere di vivere' });
@@ -50,7 +51,7 @@ test('sanitizeDoc: scarta valori sconosciuti o fuori misura', () => {
     overrides: { size: 999, paper: 42, pageNumber: 'sì' },
     pages: [{ text: 'x'.repeat(500), marks: { 1: 'h', 2: 'zz', '-1': 'u', 3: 7 } }],
   });
-  assert.equal(doc.template, 'classico');
+  assert.equal(doc.template, DEFAULT_TEMPLATE);
   assert.equal(doc.seed, 5);
   assert.equal(doc.quoteMarks, 'none');
   assert.equal(doc.pageStart, 999);

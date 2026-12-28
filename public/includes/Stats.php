@@ -187,7 +187,7 @@ final class StatsRequest
      * Indirizzo di chi visita. Davanti al sito c'è la CDN di Hostinger: se REMOTE_ADDR è il suo vale l'ultimo
      * indirizzo pubblico di X-Forwarded-For (quello aggiunto da lei), oppure X-Real-IP.
      */
-    private static function address(array $server): string
+    public static function address(array $server): string
     {
         $remote = self::ip((string) ($server['REMOTE_ADDR'] ?? ''));
         $real = self::ip((string) ($server['HTTP_X_REAL_IP'] ?? ''));
@@ -221,7 +221,7 @@ final class StatsRequest
     }
 
     /** Di un IPv6 conta solo la rete /64: i telefoni cambiano spesso il resto. */
-    private static function network(string $ip): string
+    public static function network(string $ip): string
     {
         return str_contains($ip, ':') ? (string) inet_ntop(substr((string) inet_pton($ip), 0, 8) . str_repeat("\0", 8)) : $ip;
     }

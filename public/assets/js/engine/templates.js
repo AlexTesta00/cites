@@ -149,10 +149,19 @@ export const TEMPLATES = [
   T('epigrafe', 'minimal', { it: 'Epigrafe', en: 'Epigraph' }, { paper: 'white', layout: 'epigraph', italic: true, align: 'right', valign: 'top', author: 'caps', light: 'flat', sample: 16 }),
 ];
 
+// I template dell'account gratuito: tutti gli altri si provano, ma per scaricarli serve il Pro (vedi CITES_FREE_COUNT).
+const FREE = new Set(['parola', 'polvere', 'giorno', 'corsivo', 'tascabile', 'poesia', 'penombra', 'pergamena', 'cotone', 'lettera-azzurra', 'giornale', 'dattiloscritto', 'caffe']);
+
+/** Vero se il template si può scaricare anche con l'account gratuito. */
+export const isFree = (template) => FREE.has(template.id);
+
+/** Template di partenza, e quello usato al posto di uno che non esiste più. */
+export const DEFAULT_TEMPLATE = 'parola';
+
 export const TEMPLATE_BY_ID = Object.fromEntries(TEMPLATES.map((template) => [template.id, template]));
 
 export function getTemplate(id) {
-  return TEMPLATE_BY_ID[id] ?? TEMPLATE_BY_ID.classico;
+  return TEMPLATE_BY_ID[id] ?? TEMPLATE_BY_ID[DEFAULT_TEMPLATE];
 }
 
 /** Template Notte e Studio: usano night.js per sfondo, etichette e segni. */

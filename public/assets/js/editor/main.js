@@ -8,11 +8,13 @@ import { FONT_ORDER, FONTS, fontLabel } from '../engine/fonts.js';
 import { HIGHLIGHTERS, INKS, PAPER_CHOICES, PAPERS, PENS } from '../engine/palette.js';
 import { canvasToBlob, prepareFonts, renderPage, renderToCanvas, resolveSettings } from '../engine/render.js';
 import { quotesFor } from '../engine/samples.js';
-import { FAMILIES, TEMPLATES, getTemplate, templateName } from '../engine/templates.js';
+import { FAMILIES, TEMPLATES, getTemplate, isFree, templateName } from '../engine/templates.js';
 import { autoMarks, remapMarks, smarten, tokenize } from '../engine/text.js';
 import { randomSeed } from '../engine/random.js';
+import { hasPro, initAccount, isSignedIn, openDialog, openPro, waitForPro } from './account.js';
+import { imageUrls, isInAppBrowser } from './inapp.js';
 import { History, MAX_PAGES, createDoc, loadSaved, sanitizeDoc, save } from './state.js';
-import { decodeDoc, shareUrl } from './share.js';
+import { decodeDoc, encodeDoc, shareUrl } from './share.js';
 import { createZip } from './zip.js';
 
 const editor = $('[data-editor]');
@@ -81,8 +83,10 @@ async function start() {
   const params = new URLSearchParams(window.location.search);
   let loaded = null;
   let restored = false;
-  if (params.get('c')) {
-    const shared = await decodeDoc(params.get('c'));
+  // Nell'indirizzo la citazione arriva da un link condiviso (?c=) o dal browser di un'app (#c=, vedi showSaved).
+  const code = params.get('c') ?? new URLSearchParams(window.location.hash.slice(1)).get('c');
+  if (code) {
+    const shared = await decodeDoc(code);
     if (shared) loaded = sanitizeDoc(shared);
   }
   if (!loaded) {
@@ -103,8 +107,9 @@ async function start() {
   if (format && FORMATS.some((item) => item.id === format)) loaded.format = format;
   if (!FORMATS.some((item) => item.id === loaded.format)) loaded.format = 'post';
   doc = loaded;
-  if (params.has('c') || params.has('t') || params.has('f')) window.history.replaceState(null, '', window.location.pathname);
+  if (code || ['t', 'f', 'pro'].some((name) => params.has(name))) window.history.replaceState(null, '', window.location.pathname);
 
+  initAccount(accountChanged);
   buildStatic();
   observeThumbnails();
   bindEvents();
@@ -113,7 +118,9 @@ async function start() {
   layoutStage();
   requestRender();
   scheduleThumbnails(60);
-  if (restored) toast(t('toast.restored'), { timeout: 3200 });
+  if (params.get('pro') === 'ok' && isSignedIn() && !hasPro()) waitForPro();
+  else if (params.has('pro') && !hasPro()) openPro();
+  else if (restored && isSignedIn()) toast(t('toast.restored'), { timeout: 3200 });
 
   // Le dimensioni seguono subito; il disegno a piena risoluzione aspetta che il ridimensionamento
   // (per esempio la tastiera che si apre) si fermi, così il telefono non ridisegna a ogni fotogramma.
@@ -128,6 +135,16 @@ async function start() {
     window.gsap.from(ui.device, { y: 30, autoAlpha: 0, duration: 0.9, ease: 'expo.out', delay: 0.15 });
   }
   document.documentElement.classList.add('anim-ready');
+}
+
+/** Si entra, si esce o arriva il Pro: cambiano le schede dei template e la firma sull'immagine. */
+function accountChanged() {
+  buildTemplates();
+  syncAll();
+  filterTemplates();
+  layoutStage();
+  requestRender();
+  if (isSignedIn() && desktop.matches) input('text').focus();
 }
 
 /* ---------- Stato ---------- */
@@ -224,27 +241,7 @@ function buildStatic() {
     ),
   );
 
-  ui.families.replaceChildren(
-    el('button', { type: 'button', class: 'chip chip-sm shrink-0', 'data-family': 'all', 'aria-pressed': 'true', text: t('family.all') }),
-    ...FAMILIES.map((item) =>
-      el('button', { type: 'button', class: 'chip chip-sm shrink-0', 'data-family': item.id, 'aria-pressed': 'false' }, [
-        item.name[lang],
-        item.isNew ? el('span', { class: 'new-tag', text: t('family.new') }) : null,
-      ]),
-    ),
-  );
-
-  ui.templates.replaceChildren(
-    ...TEMPLATES.map((template) => {
-      const name = templateName(template, lang);
-      return el('li', { 'data-family-of': template.family, 'data-name': normalize(`${name} ${template.name.it} ${template.name.en ?? ''} ${template.id}`) }, [
-        el('button', { type: 'button', class: 'tpl-card group flex w-full flex-col gap-2 text-left', 'data-template-card': template.id, 'aria-pressed': 'false', 'aria-label': t('template.use', { name }) }, [
-          el('span', { class: 'tpl-thumb relative block aspect-[4/5] overflow-hidden rounded-[3px] bg-night-3' }, [el('canvas', { 'aria-hidden': 'true' })]),
-          el('span', { class: 'tpl-name truncate text-[0.6875rem] font-semibold leading-tight', text: name }),
-        ]),
-      ]);
-    }),
-  );
+  buildTemplates();
 
   ui.papers.replaceChildren(
     ...PAPER_CHOICES.map((id) =>
@@ -277,6 +274,35 @@ function buildStatic() {
     ...['left', 'center', 'right', 'justify'].map((id) => el('button', { type: 'button', class: 'round-chip', 'data-align': id, 'aria-pressed': 'false', 'aria-label': t(`align.${id}`), title: t(`align.${id}`) }, [svg(ALIGN_ICONS[id], 17)])),
   );
   renderSwatches();
+}
+
+/** Famiglie e schede dei template. Con l'account gratuito vengono prima quelli gratis; gli altri si provano e hanno l'etichetta "Pro". */
+function buildTemplates() {
+  const pro = hasPro();
+  if (pro && family === 'free') family = 'all';
+  const chip = (id, content) => el('button', { type: 'button', class: 'chip chip-sm shrink-0', 'data-family': id, 'aria-pressed': String(id === family) }, content);
+  ui.families.replaceChildren(
+    chip('all', [t('family.all')]),
+    ...(pro ? [] : [chip('free', [t('family.free')]), el('button', { type: 'button', class: 'chip chip-sm chip-pro shrink-0', 'data-action': 'pro', text: 'Cites Pro' })]),
+    ...FAMILIES.map((item) => chip(item.id, [item.name[lang], item.isNew ? el('span', { class: 'new-tag', text: t('family.new') }) : null])),
+  );
+
+  const list = pro ? TEMPLATES : [...TEMPLATES.filter(isFree), ...TEMPLATES.filter((template) => !isFree(template))];
+  ui.templates.replaceChildren(
+    ...list.map((template) => {
+      const name = templateName(template, lang);
+      const locked = !pro && !isFree(template);
+      return el('li', { 'data-family-of': template.family, 'data-free': String(isFree(template)), 'data-name': normalize(`${name} ${template.name.it} ${template.name.en ?? ''} ${template.id}`) }, [
+        el('button', { type: 'button', class: 'tpl-card group flex w-full flex-col gap-2 text-left', 'data-template-card': template.id, 'aria-pressed': String(template.id === doc.template), 'aria-label': t(locked ? 'template.try' : 'template.use', { name }) }, [
+          el('span', { class: 'tpl-thumb relative block aspect-[4/5] overflow-hidden rounded-[3px] bg-night-3' }, [el('canvas', { 'aria-hidden': 'true' }), locked ? el('span', { class: 'pro-tag', 'aria-hidden': 'true', text: 'Pro' }) : null]),
+          el('span', { class: 'tpl-name truncate text-[0.6875rem] font-semibold leading-tight', text: name }),
+        ]),
+      ]);
+    }),
+  );
+  visibleThumbs.clear();
+  thumbObserver?.disconnect();
+  if (thumbObserver) $$('[data-template-card]').forEach((card) => thumbObserver.observe(card));
 }
 
 /** Colori dei segni: evidenziatori o penne a seconda dello strumento (il riquadro blu e la parola grande non ne hanno). */
@@ -512,7 +538,7 @@ function drawPreview() {
     ui.overlay.height = h;
   }
   const ctx = ui.canvas.getContext('2d');
-  lastResult = renderPage(ctx, doc, active, { scale, lang, total: doc.pages.length });
+  lastResult = renderPage(ctx, doc, active, { scale, lang, total: doc.pages.length, clean: hasPro() });
   drawOverlay();
   updatePhoneChrome();
 }
@@ -618,7 +644,7 @@ function applyStroke(index) {
 function bindPointer() {
   const canvas = ui.canvas;
   canvas.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary) return;
+    if (!event.isPrimary || !isSignedIn()) return;
     // Con la tastiera aperta, toccare l'anteprima chiude la tastiera invece di segnare parole.
     if (composing) {
       document.activeElement?.blur?.();
@@ -635,6 +661,7 @@ function bindPointer() {
     applyStroke(index);
   });
   canvas.addEventListener('pointermove', (event) => {
+    if (!isSignedIn()) return;
     const index = hitTest(event);
     canvas.style.cursor = index >= 0 ? 'pointer' : '';
     if (stroke) applyStroke(index);
@@ -730,7 +757,7 @@ async function renderThumbnails() {
     if (token !== thumbToken || version !== thumbVersion) return;
     canvas.width = Math.round(fmt.w * scale);
     canvas.height = Math.round(fmt.h * scale);
-    renderPage(canvas.getContext('2d'), thumbDoc, 0, { scale, lang, total: 1 });
+    renderPage(canvas.getContext('2d'), thumbDoc, 0, { scale, lang, total: 1, clean: true });
     card.dataset.version = String(version);
     if (!card.classList.contains('is-ready')) {
       card.classList.add('is-ready');
@@ -756,12 +783,30 @@ function slug(text) {
   );
 }
 
+/** Con l'account gratuito i template Pro si provano quanto si vuole, ma per scaricarli serve il Pro. */
+function needsPro() {
+  const template = getTemplate(doc.template);
+  if (hasPro() || isFree(template)) return false;
+  openPro({
+    template: templateName(template, lang),
+    onPickFree: () => {
+      family = 'free';
+      if (ui.templateSearch) ui.templateSearch.value = '';
+      openSheet('templates');
+      filterTemplates();
+      ui.templates.scrollLeft = 0; // su telefono scorrono di lato
+      ui.templates.closest('[data-tabpanel]').scrollTop = 0;
+    },
+  });
+  return true;
+}
+
 async function exportFiles() {
   await prepareFonts(doc);
   const fmt = getFormat(doc.format);
   const files = [];
   for (let i = 0; i < doc.pages.length; i += 1) {
-    const { canvas } = renderToCanvas(doc, i, { scale: exportScale, lang });
+    const { canvas } = renderToCanvas(doc, i, { scale: exportScale, lang, clean: hasPro() });
     const blob = await canvasToBlob(canvas, 'image/png');
     const number = doc.pages.length > 1 ? `-${String(i + 1).padStart(2, '0')}` : '';
     files.push({ name: `cites-${slug(doc.pages[i].text)}-${fmt.ratio.replace(':', 'x')}${number}.png`, blob });
@@ -786,18 +831,47 @@ function setBusy(state) {
   });
 }
 
-async function afterExport(pages, how) {
+async function countExport(pages, how) {
   recordTemplate(how, doc.template);
-  const totals = await recordExport(pages);
+  return recordExport(pages);
+}
+
+async function afterExport(pages, how) {
+  const totals = await countExport(pages, how);
   if (pages > 1) toast(t('toast.zip', { n: pages }));
   else toast(totals ? t('toast.downloaded', { n: formatNumber(totals.images) }) : t('toast.downloadedPlain'));
 }
 
+/** Nei browser delle app il download di solito non parte: le immagini si mostrano, pronte da tenere premute o condividere. */
+async function showSaved(files) {
+  const dialog = $('[data-dialog="saved"]');
+  const holder = $('[data-saved-images]', dialog);
+  const urls = await imageUrls(files);
+  const width = urls.length > 1 ? 'w-[72%]' : 'mx-auto w-full max-w-[17rem]';
+  holder.replaceChildren(...urls.map((src, i) => el('img', { class: `block h-auto shrink-0 snap-center rounded-[3px] ${width}`, src, alt: t('save.alt', { n: i + 1 }) })));
+  dialog.addEventListener('close', () => {
+    holder.replaceChildren();
+    urls.filter((url) => url.startsWith('blob:')).forEach((url) => URL.revokeObjectURL(url));
+  }, { once: true });
+  const shared = files.map((file) => new File([file.blob], file.name, { type: 'image/png' }));
+  const button = $('[data-saved-share]', dialog);
+  button.hidden = !navigator.canShare?.({ files: shared });
+  button.onclick = () => navigator.share({ files: shared, title: 'Cites' }).catch(() => {});
+  // Aprendo la pagina nel browser vero la citazione viene con sé. Dopo il # non arriva al server.
+  window.history.replaceState(null, '', `#c=${await encodeDoc(doc)}`);
+  openDialog('saved');
+}
+
 async function download() {
-  if (busy) return;
+  if (busy || needsPro()) return;
   setBusy(true);
   try {
     const files = await exportFiles();
+    if (isInAppBrowser()) {
+      await showSaved(files);
+      await countExport(files.length, 'download');
+      return;
+    }
     if (files.length === 1) {
       saveBlob(files[0].blob, files[0].name);
     } else {
@@ -821,6 +895,7 @@ async function prepareShare() {
 }
 
 async function share() {
+  if (needsPro()) return;
   try {
     const files = await (prepared ?? prepareShare());
     prepared = null;
@@ -909,11 +984,13 @@ function filterTemplates() {
   const query = normalize(ui.templateSearch?.value ?? '');
   let shown = 0;
   $$('[data-family-of]').forEach((item) => {
-    const visible = (family === 'all' || item.dataset.familyOf === family) && (!query || item.dataset.name.includes(query));
+    const inFamily = family === 'all' || (family === 'free' ? item.dataset.free === 'true' : item.dataset.familyOf === family);
+    const visible = inFamily && (!query || item.dataset.name.includes(query));
     item.hidden = !visible;
     if (visible) shown += 1;
   });
   ui.templateEmpty.hidden = shown > 0;
+  $$('[data-family]').forEach((node) => node.setAttribute('aria-pressed', String(node.dataset.family === family)));
   queueThumbnails(0);
 }
 
@@ -1023,7 +1100,6 @@ function bindEvents() {
       selectTemplate(data.templateCard);
     } else if (data.family) {
       family = data.family;
-      $$('[data-family]').forEach((node) => node.setAttribute('aria-pressed', String(node.dataset.family === family)));
       filterTemplates();
     } else if (data.view) {
       setPhone(data.view === 'phone' ? !phone : false);
@@ -1063,7 +1139,7 @@ function bindEvents() {
   action('share').forEach((button) => {
     if (typeof navigator.canShare === 'function') button.hidden = false;
     button.addEventListener('pointerdown', () => {
-      if (!prepared) prepareShare();
+      if (!prepared && (hasPro() || isFree(getTemplate(doc.template)))) prepareShare();
     });
   });
 
@@ -1114,7 +1190,7 @@ const narrowScreen = window.matchMedia('(max-width: 1023.98px)');
 const touchScreen = window.matchMedia('(hover: none) and (pointer: coarse)');
 // Telefono in orizzontale: anteprima e pannello affiancati, il pannello non si chiude (vedi app.css).
 const sideBySide = window.matchMedia('(min-width: 600px) and (max-width: 1023.98px) and (max-height: 500px)');
-const TEXT_FIELDS = 'textarea, input[type="text"], input[type="number"]';
+const TEXT_FIELDS = 'textarea, input[type="text"], input[type="number"], input[type="email"]';
 let baseHeight = 0;
 let baseWidth = 0;
 let keyboardSeen = false;
@@ -1183,7 +1259,7 @@ function updateViewport() {
 
 /** Tiene visibile, dentro il pannello, il campo in cui si sta scrivendo (con la sua etichetta). */
 function revealField(field) {
-  const panel = field.closest('[data-panel-text], [data-panel-right]');
+  const panel = field.closest('[data-panel-text], [data-panel-right], [data-panel-login]');
   if (!panel) return;
   const box = panel.getBoundingClientRect();
   const rect = field.getBoundingClientRect();
@@ -1264,6 +1340,12 @@ function runAction(name) {
       break;
     case 'copy-link':
       copyLink();
+      break;
+    case 'account':
+      openDialog('account');
+      break;
+    case 'pro':
+      openPro();
       break;
     case 'inspire':
       inspire();

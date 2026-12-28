@@ -1,7 +1,7 @@
 // Stato del documento con annulla/ripeti e salvataggio nel browser.
 
 import { randomSeed } from '../engine/random.js';
-import { getTemplate } from '../engine/templates.js';
+import { DEFAULT_TEMPLATE, getTemplate } from '../engine/templates.js';
 
 export const MAX_PAGES = 10;
 const STORAGE_KEY = 'cites:doc:v1';
@@ -9,7 +9,7 @@ const STORAGE_KEY = 'cites:doc:v1';
 export function createDoc({ text = '', author = '', work = '' } = {}) {
   return {
     v: 1,
-    template: 'porcellana',
+    template: DEFAULT_TEMPLATE,
     format: 'post',
     seed: randomSeed(),
     quoteMarks: 'none',

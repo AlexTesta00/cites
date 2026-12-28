@@ -197,6 +197,10 @@ jobs:
           check /en/create 200
           check /api/counter 200
           check /api/visits 405
+          check /api/account 200
+          check /api/checkout 405
+          check /api/whop 405
+          check /gestione 404
           check /includes/bootstrap.php "403 404"
           check /storage/ratelimit.json "403 404"
           # Un browser deve ricevere gli stili e gli script appena caricati, non copie rimaste nella CDN:
@@ -216,7 +220,7 @@ jobs:
             echo "::error title=Sito non a posto::$1 online non è quello appena pubblicato"
             failed=1
           }
-          for file in css/app.css js/home.js js/editor/main.js js/editor/state.js js/engine/render.js js/engine/templates.js; do
+          for file in css/app.css js/home.js js/editor/main.js js/editor/account.js js/editor/state.js js/engine/render.js js/engine/templates.js js/engine/watermark.js; do
             fresh "$file"
           done
           exit "$failed"

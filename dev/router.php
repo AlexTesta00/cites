@@ -6,7 +6,15 @@ declare(strict_types=1);
  * Router per il server di sviluppo di PHP:
  *   php -S 127.0.0.1:8080 -t public dev/router.php
  * Riproduce le regole di public/.htaccess (indirizzi puliti, cartelle protette, intestazioni).
+ *
+ * Gli account stanno in data/ (ignorata da git). Senza data/config.ini i codici di accesso non partono per email:
+ * si leggono in data/posta/ultima.txt.
  */
+
+putenv('CITES_DEV=1');
+if (getenv('CITES_DATA') === false) {
+    putenv('CITES_DATA=' . dirname(__DIR__) . '/data');
+}
 
 $public = realpath(__DIR__ . '/../public');
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
@@ -16,11 +24,15 @@ $routes = [
     '/' => ['index.php', []],
     '/crea' => ['crea.php', []],
     '/privacy' => ['privacy.php', []],
+    '/gestione' => ['gestione.php', []],
     '/en' => ['index.php', ['lang' => 'en']],
     '/en/create' => ['crea.php', ['lang' => 'en']],
     '/en/privacy' => ['privacy.php', ['lang' => 'en']],
     '/api/counter' => ['api/counter.php', []],
     '/api/visits' => ['api/visits.php', []],
+    '/api/account' => ['api/account.php', []],
+    '/api/checkout' => ['api/checkout.php', []],
+    '/api/whop' => ['api/whop.php', []],
 ];
 
 $sendHeaders = static function (): void {
