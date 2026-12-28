@@ -41,7 +41,7 @@ $check('codice giusto: nasce l’account, senza Pro', $enter['status'] === 'ok' 
 $check('un codice vale una volta sola', $db->checkCode('anna@example.com', $first['code'], $now + 31) === ['status' => 'expired']);
 
 $second = $db->newCode('anna@example.com', $net, 90, $now + 100);
-$check('scade dopo dieci minuti', $db->checkCode('anna@example.com', $second['code'], $now + 100 + 601) === ['status' => 'expired']);
+$check('scade dopo mezz’ora', Accounts::CODE_MINUTES === 30 && $db->checkCode('anna@example.com', $second['code'], $now + 100 + 1801) === ['status' => 'expired']);
 $third = $db->newCode('anna@example.com', $net, 90, $now + 800);
 $fourth = $db->newCode('anna@example.com', $net, 90, $now + 860);
 $check('il codice nuovo sostituisce il vecchio', $third['code'] === $fourth['code'] || $db->checkCode('anna@example.com', $third['code'], $now + 861)['status'] === 'wrong');
@@ -210,6 +210,7 @@ echo 'Posta' . PHP_EOL;
 $message = LoginMail::compose('042917', 'it', 10);
 $check('il codice è già nell’oggetto', $message['subject'] === '042917 è il tuo codice per Cites' && str_contains($message['text'], "\n042917\n") && str_contains($message['html'], '>042917<'));
 $check('in inglese', LoginMail::compose('042917', 'en', 10)['subject'] === '042917 is your Cites code');
+$check('dice perché arriva e non ha link', str_contains($message['text'], 'Ti scriviamo perché') && !str_contains($message['html'], 'href') && !str_contains($message['text'], '://'));
 $box = ['transport' => 'smtp', 'host' => '127.0.0.1', 'port' => 1, 'secure' => 'none', 'user' => 'info@example.com', 'password' => 'segreta', 'from' => 'info@example.com', 'name' => 'Cites'];
 $raw = (new Mailer($box, ''))->build('anna@example.com', $message);
 [$head, $rest] = explode("\r\n\r\n", $raw, 2);

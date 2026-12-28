@@ -12,7 +12,8 @@ declare(strict_types=1);
  */
 final class Accounts
 {
-    public const CODE_MINUTES = 10;
+    /** Largo apposta: un'email può arrivare in ritardo, e chi la trova nello spam ci mette un po'. */
+    public const CODE_MINUTES = 30;
     /** Tentativi per ogni codice: poi ne serve uno nuovo. */
     public const MAX_ATTEMPTS = 5;
     /** Secondi da aspettare prima di chiedere un altro codice. */

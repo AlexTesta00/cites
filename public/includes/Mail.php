@@ -10,7 +10,7 @@ final class MailException extends RuntimeException
 {
 }
 
-/** Il messaggio con il codice. */
+/** Il messaggio con il codice. Senza link: non servono, e ai filtri antispam danno un motivo in meno. */
 final class LoginMail
 {
     /** @return array{subject:string,text:string,html:string} */
@@ -20,17 +20,17 @@ final class LoginMail
             'subject' => '{code} is your Cites code',
             'intro' => 'Here is your code to sign in to Cites:',
             'expires' => 'It expires in {minutes} minutes. Never share it: nobody from Cites will ask you for it.',
-            'ignore' => 'Wasn’t you? Ignore this email: without the code nobody can get in.',
+            'why' => 'You’re getting this because someone asked to sign in to Cites with this address. Wasn’t you? Ignore this email: without the code nobody can get in.',
         ] : [
             'subject' => '{code} è il tuo codice per Cites',
             'intro' => 'Ecco il tuo codice per entrare in Cites:',
             'expires' => 'Scade tra {minutes} minuti. Non darlo a nessuno: da Cites non te lo chiederemo mai.',
-            'ignore' => 'Non l’hai chiesto tu? Ignora questa email: senza il codice non entra nessuno.',
+            'why' => 'Ti scriviamo perché qualcuno ha chiesto di entrare in Cites con questo indirizzo. Non sei tu? Ignora questa email: senza il codice non entra nessuno.',
         ];
         $fill = static fn (string $text): string => strtr($text, ['{code}' => $code, '{minutes}' => (string) $minutes]);
-        ['intro' => $intro, 'expires' => $expires, 'ignore' => $ignore] = array_map($fill, $words);
+        ['intro' => $intro, 'expires' => $expires, 'why' => $why] = array_map($fill, $words);
         $site = parse_url(CITES_SITE_URL, PHP_URL_HOST);
-        $text = "$intro\n\n$code\n\n$expires\n\n$ignore\n\nCites\n$site\n";
+        $text = "$intro\n\n$code\n\n$expires\n\n$why\n\nCites\n$site\n";
         $html = '<!doctype html><html lang="' . $lang . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Cites</title></head>'
             . '<body style="margin:0;padding:0;background:#f2f0ea;font-family:Montserrat,\'Segoe UI\',Helvetica,Arial,sans-serif;color:#0b0b0c">'
             . '<div style="max-width:440px;margin:0 auto;padding:40px 24px">'
@@ -38,8 +38,8 @@ final class LoginMail
             . '<p style="margin:0 0 16px;font-size:16px;line-height:1.5">' . e($intro) . '</p>'
             . '<p style="margin:0 0 24px;padding:18px 0;border-radius:14px;background:#0b0b0c;color:#f2f0ea;text-align:center;font-size:34px;font-weight:700;letter-spacing:10px;text-indent:10px">' . $code . '</p>'
             . '<p style="margin:0 0 12px;font-size:14px;line-height:1.55;color:#4a4943">' . e($expires) . '</p>'
-            . '<p style="margin:0 0 32px;font-size:14px;line-height:1.55;color:#4a4943">' . e($ignore) . '</p>'
-            . '<p style="margin:0;font-size:12px;color:#77756e"><a href="' . CITES_SITE_URL . '" style="color:#77756e">' . $site . '</a></p>'
+            . '<p style="margin:0 0 32px;font-size:14px;line-height:1.55;color:#4a4943">' . e($why) . '</p>'
+            . '<p style="margin:0;font-size:12px;color:#77756e">' . $site . '</p>'
             . '</div></body></html>';
         return ['subject' => $fill($words['subject']), 'text' => $text, 'html' => $html];
     }

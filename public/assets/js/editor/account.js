@@ -8,7 +8,7 @@ const ACCOUNT = '/api/account';
 const CHECKOUT = '/api/checkout';
 // Email in attesa del codice: tornando dalla posta il telefono può aver ricaricato la pagina.
 const PENDING = 'cites:login';
-const CODE_LIFE = 10 * 60 * 1000;
+const CODE_LIFE = 30 * 60 * 1000;
 
 let account = { signedIn: false };
 let changed = () => {};
@@ -169,6 +169,8 @@ function initLogin() {
     // Prima il fuoco, poi si nasconde l'altro modulo: così la tastiera del telefono resta aperta.
     if (focus) codeField.focus();
     emailForm.hidden = true;
+    // Si riparte dall'alto: l'avviso dello spam deve vedersi anche sui telefoni piccoli.
+    codeForm.closest('[data-panel-login]').scrollTop = 0;
   };
 
   const sendCode = async (form, address) => {

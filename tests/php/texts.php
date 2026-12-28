@@ -11,6 +11,8 @@ $italian = require CITES_PUBLIC . '/includes/i18n/it.php';
 $english = require CITES_PUBLIC . '/includes/i18n/en.php';
 $check('stesse voci in italiano e in inglese', array_diff_key($italian, $english) === [] && array_diff_key($english, $italian) === []);
 
+$check('la durata del codice nei testi è quella vera', array_filter(['in.code.hint', 'privacy.account.text'], static fn (string $key): bool => !str_contains($italian[$key], Accounts::CODE_MINUTES . ' minuti') || !str_contains($english[$key], Accounts::CODE_MINUTES . ' minutes')) === [] && str_contains((string) file_get_contents(CITES_PUBLIC . '/assets/js/editor/account.js'), 'CODE_LIFE = ' . Accounts::CODE_MINUTES . ' * 60 * 1000'));
+
 $missing = [];
 $pages = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(CITES_PUBLIC, FilesystemIterator::SKIP_DOTS));
 foreach ($pages as $page) {

@@ -34,7 +34,9 @@ function render_login(bool $hidden): void
       <form class="flex flex-col gap-4 lg:gap-6" novalidate data-login-code hidden>
         <div class="flex flex-col gap-2.5 lg:gap-4">
           <h2 class="display text-[clamp(1.875rem,7.5vw,2.5rem)] lg:text-[3.25rem]"><?= te('in.code.title.a') ?> <span class="accent"><?= te('in.code.title.b') ?></span><span class="text-blue-2">.</span></h2>
-          <p class="text-[0.9375rem] leading-[1.5] text-soft lg:text-base"><?= te('in.code.text') ?> <strong class="break-all font-semibold text-paper" data-login-address></strong>.</p>
+          <p class="text-[0.9375rem] leading-[1.5] text-soft lg:text-base"><?= te('in.code.text') ?> <strong class="font-semibold text-paper wrap-anywhere" data-login-address></strong>.</p>
+          <?php // Sopra il campo: sotto, la tastiera del telefono lo coprirebbe. ?>
+          <p class="rounded-2xl border border-line-2 px-4 py-3 text-[0.8125rem] leading-[1.45] text-soft"><strong class="font-semibold text-paper"><?= te('in.code.spam.a') ?></strong> <?= te('in.code.spam.b') ?></p>
         </div>
         <div class="flex flex-col gap-2">
           <label for="login-code" class="label"><?= te('in.code') ?></label>
