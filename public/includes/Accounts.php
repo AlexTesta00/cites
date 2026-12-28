@@ -9,6 +9,8 @@ declare(strict_types=1);
  * iscrizione e di ultimo accesso e, se ce l'ha, da dove arriva il Pro. Niente password. Codici e sessioni sono salvati
  * solo come impronta: chi leggesse il file non potrebbe usarli per entrare. Per i limiti agli invii l'indirizzo IP
  * diventa un'impronta con una chiave casuale, cancellata il giorno dopo.
+ *
+ * Una persona si riconosce dalla casella (vedi mailbox), non da come scrive l'indirizzo.
  */
 final class Accounts
 {
@@ -67,6 +69,19 @@ final class Accounts
             && filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : null;
     }
 
+    /**
+     * La casella in cui finisce la posta di un indirizzo già controllato. Per Gmail i punti, quello che segue il + e
+     * googlemail.com non contano: chi scrive il suo indirizzo in un altro modo ritrova lo stesso account.
+     */
+    public static function mailbox(string $email): string
+    {
+        [$name, $domain] = [...explode('@', $email, 2), ''];
+        if (!in_array($domain, ['gmail.com', 'googlemail.com'], true)) {
+            return $email;
+        }
+        return str_replace('.', '', explode('+', $name, 2)[0]) . '@gmail.com';
+    }
+
     /* ---------- Codici ---------- */
 
     /**
@@ -78,9 +93,10 @@ final class Accounts
      */
     public function newCode(string $email, string $network, int $dailyMax, int $now): array
     {
-        return $this->transaction(function () use ($email, $network, $dailyMax, $now): array {
+        $mailbox = self::mailbox($email);
+        return $this->transaction(function () use ($mailbox, $network, $dailyMax, $now): array {
             $this->forgetOld($now);
-            $last = $this->value('SELECT sent_at FROM codes WHERE email = ?', [$email]);
+            $last = $this->value('SELECT sent_at FROM codes WHERE mailbox = ?', [$mailbox]);
             if ($last !== null && $now - (int) $last < self::RESEND_SECONDS) {
                 return ['status' => 'wait', 'seconds' => self::RESEND_SECONDS - ($now - (int) $last)];
             }
@@ -88,20 +104,20 @@ final class Accounts
             $from = 'net:' . hash_hmac('sha256', $network, $this->dayKey($day));
             // Una rete può essere di tante persone (gli operatori telefonici condividono gli indirizzi): limite largo,
             // ma nessuno da solo può finire le email di tutti.
-            if ($this->sent($day, 'mail:' . $email) >= self::DAILY_PER_EMAIL || $this->sent($day, $from) >= max(20, intdiv($dailyMax, 4))) {
+            if ($this->sent($day, 'mail:' . $mailbox) >= self::DAILY_PER_EMAIL || $this->sent($day, $from) >= max(20, intdiv($dailyMax, 4))) {
                 return ['status' => 'too_many'];
             }
             if ($this->sent($day, 'all') >= $dailyMax) {
                 return ['status' => 'full'];
             }
-            foreach (['all', 'mail:' . $email, $from] as $key) {
+            foreach (['all', 'mail:' . $mailbox, $from] as $key) {
                 $this->run('INSERT INTO sends (day, name, n) VALUES (?, ?, 1) ON CONFLICT (day, name) DO UPDATE SET n = n + 1', [$day, $key]);
             }
             $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
             $salt = bin2hex(random_bytes(16));
             $this->run(
-                'INSERT OR REPLACE INTO codes (email, salt, hash, sent_at, expires_at, attempts) VALUES (?, ?, ?, ?, ?, 0)',
-                [$email, $salt, hash_hmac('sha256', $code, $salt . $email), $now, $now + self::CODE_MINUTES * 60],
+                'INSERT OR REPLACE INTO codes (mailbox, salt, hash, sent_at, expires_at, attempts) VALUES (?, ?, ?, ?, ?, 0)',
+                [$mailbox, $salt, hash_hmac('sha256', $code, $salt . $mailbox), $now, $now + self::CODE_MINUTES * 60],
             );
             return ['status' => 'ok', 'code' => $code];
         });
@@ -110,10 +126,11 @@ final class Accounts
     /** L'email non è partita: il codice non vale e l'invio non conta. */
     public function cancelCode(string $email, string $network, int $now): void
     {
-        $this->transaction(function () use ($email, $network, $now): void {
+        $mailbox = self::mailbox($email);
+        $this->transaction(function () use ($mailbox, $network, $now): void {
             $day = gmdate('Y-m-d', $now);
-            $this->run('DELETE FROM codes WHERE email = ?', [$email]);
-            foreach (['all', 'mail:' . $email, 'net:' . hash_hmac('sha256', $network, $this->dayKey($day))] as $key) {
+            $this->run('DELETE FROM codes WHERE mailbox = ?', [$mailbox]);
+            foreach (['all', 'mail:' . $mailbox, 'net:' . hash_hmac('sha256', $network, $this->dayKey($day))] as $key) {
                 $this->run('UPDATE sends SET n = n - 1 WHERE day = ? AND name = ? AND n > 0', [$day, $key]);
             }
         });
@@ -126,21 +143,24 @@ final class Accounts
      */
     public function checkCode(string $email, string $code, int $now): array
     {
-        return $this->transaction(function () use ($email, $code, $now): array {
-            $row = $this->row('SELECT * FROM codes WHERE email = ?', [$email]);
+        $mailbox = self::mailbox($email);
+        return $this->transaction(function () use ($email, $mailbox, $code, $now): array {
+            $row = $this->row('SELECT * FROM codes WHERE mailbox = ?', [$mailbox]);
             if ($row === null || (int) $row['expires_at'] < $now || (int) $row['attempts'] >= self::MAX_ATTEMPTS) {
                 return ['status' => 'expired'];
             }
-            if (!hash_equals((string) $row['hash'], hash_hmac('sha256', $code, $row['salt'] . $email))) {
-                $this->run('UPDATE codes SET attempts = attempts + 1 WHERE email = ?', [$email]);
+            if (!hash_equals((string) $row['hash'], hash_hmac('sha256', $code, $row['salt'] . $mailbox))) {
+                $this->run('UPDATE codes SET attempts = attempts + 1 WHERE mailbox = ?', [$mailbox]);
                 $left = self::MAX_ATTEMPTS - (int) $row['attempts'] - 1;
                 return $left > 0 ? ['status' => 'wrong', 'left' => $left] : ['status' => 'expired'];
             }
-            $this->run('DELETE FROM codes WHERE email = ?', [$email]);
+            $this->run('DELETE FROM codes WHERE mailbox = ?', [$mailbox]);
+            // L'indirizzo resta scritto come lo usa la persona, anche se il Pro le era stato dato scrivendolo in un altro modo.
             $this->run(
-                'INSERT INTO users (email, joined_at, seen_at) VALUES (?, ?, ?)
-                 ON CONFLICT (email) DO UPDATE SET joined_at = COALESCE(joined_at, excluded.joined_at), seen_at = excluded.seen_at',
-                [$email, $now, $now],
+                'INSERT INTO users (mailbox, email, joined_at, seen_at) VALUES (?, ?, ?, ?)
+                 ON CONFLICT (mailbox) DO UPDATE SET email = excluded.email, joined_at = COALESCE(joined_at, excluded.joined_at),
+                     seen_at = excluded.seen_at',
+                [$mailbox, $email, $now, $now],
             );
             return ['status' => 'ok', 'user' => $this->userByEmail($email)];
         });
@@ -191,7 +211,7 @@ final class Accounts
     /** @return array<string,mixed>|null */
     public function userByEmail(string $email): ?array
     {
-        return $this->row('SELECT * FROM users WHERE email = ?', [$email]);
+        return $this->row('SELECT * FROM users WHERE mailbox = ?', [self::mailbox($email)]);
     }
 
     /** @return array<string,mixed>|null */
@@ -208,8 +228,8 @@ final class Accounts
             if ($user === null) {
                 return;
             }
-            $this->run('DELETE FROM codes WHERE email = ?', [$user['email']]);
-            $this->run('DELETE FROM sends WHERE name = ?', ['mail:' . $user['email']]);
+            $this->run('DELETE FROM codes WHERE mailbox = ?', [$user['mailbox']]);
+            $this->run('DELETE FROM sends WHERE name = ?', ['mail:' . $user['mailbox']]);
             $this->run('DELETE FROM users WHERE id = ?', [$id]);
         });
     }
@@ -225,18 +245,19 @@ final class Accounts
     public function givePro(string $email, string $source, ?string $payment, int $now): void
     {
         $this->run(
-            'INSERT INTO users (email, pro, pro_source, pro_at, payment) VALUES (?, 1, ?, ?, ?)
-             ON CONFLICT (email) DO UPDATE SET pro = 1, pro_source = excluded.pro_source, pro_at = excluded.pro_at,
+            'INSERT INTO users (mailbox, email, pro, pro_source, pro_at, payment) VALUES (?, ?, 1, ?, ?, ?)
+             ON CONFLICT (mailbox) DO UPDATE SET pro = 1, pro_source = excluded.pro_source, pro_at = excluded.pro_at,
                  payment = COALESCE(excluded.payment, payment)',
-            [$email, $source, $now, $payment],
+            [self::mailbox($email), $email, $source, $now, $payment],
         );
     }
 
     /** Toglie il Pro. Se quella persona non era mai entrata non resta niente di lei. */
     public function takePro(string $email): void
     {
-        $this->run('UPDATE users SET pro = 0, pro_source = NULL, pro_at = NULL WHERE email = ?', [$email]);
-        $this->run('DELETE FROM users WHERE email = ? AND joined_at IS NULL AND payment IS NULL', [$email]);
+        $mailbox = self::mailbox($email);
+        $this->run('UPDATE users SET pro = 0, pro_source = NULL, pro_at = NULL WHERE mailbox = ?', [$mailbox]);
+        $this->run('DELETE FROM users WHERE mailbox = ? AND joined_at IS NULL AND payment IS NULL', [$mailbox]);
     }
 
     /** Rimborso o contestazione: il Pro comprato con quel pagamento finisce. Quello regalato resta. */
@@ -293,46 +314,79 @@ final class Accounts
 
     /* ---------- Interni ---------- */
 
+    /** Crea l'archivio, o lo porta all'ultima versione: un passo per volta, sempre gli stessi per tutti. */
     private function prepareTables(): void
     {
-        if ((int) $this->value('PRAGMA user_version') >= 1) {
+        if ((int) $this->value('PRAGMA user_version') >= 2) {
             return;
         }
         $this->transaction(function (): void {
-            $this->db->exec(
-                // AUTOINCREMENT: il numero di chi si cancella non passa mai a un'altra persona.
-                'CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    email TEXT NOT NULL UNIQUE,
-                    joined_at INTEGER, -- primo accesso; vuoto se ha ricevuto il Pro prima di entrare
-                    seen_at INTEGER,
-                    pro INTEGER NOT NULL DEFAULT 0,
-                    pro_source TEXT, -- gift o whop
-                    pro_at INTEGER,
-                    payment TEXT
-                );
-                CREATE INDEX IF NOT EXISTS users_payment ON users (payment);
-                CREATE TABLE IF NOT EXISTS codes (
-                    email TEXT PRIMARY KEY,
-                    salt TEXT NOT NULL,
-                    hash TEXT NOT NULL,
-                    sent_at INTEGER NOT NULL,
-                    expires_at INTEGER NOT NULL,
-                    attempts INTEGER NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS sessions (
-                    hash TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-                    seen_at INTEGER NOT NULL,
-                    expires_at INTEGER NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
-                CREATE TABLE IF NOT EXISTS sends (day TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, name));
-                CREATE TABLE IF NOT EXISTS day_keys (day TEXT PRIMARY KEY, secret TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS notices (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
-                PRAGMA user_version = 1;',
-            );
+            // Si rilegge qui dentro: un'altra richiesta può averlo appena fatto.
+            $version = (int) $this->value('PRAGMA user_version');
+            if ($version < 1) {
+                $this->createTables();
+            }
+            if ($version < 2) {
+                $this->addMailboxes();
+            }
         });
+    }
+
+    private function createTables(): void
+    {
+        $this->db->exec(
+            // AUTOINCREMENT: il numero di chi si cancella non passa mai a un'altra persona.
+            'CREATE TABLE users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE,
+                joined_at INTEGER, -- primo accesso; vuoto se ha ricevuto il Pro prima di entrare
+                seen_at INTEGER,
+                pro INTEGER NOT NULL DEFAULT 0,
+                pro_source TEXT, -- gift o whop
+                pro_at INTEGER,
+                payment TEXT
+            );
+            CREATE INDEX users_payment ON users (payment);
+            CREATE TABLE codes (
+                email TEXT PRIMARY KEY,
+                salt TEXT NOT NULL,
+                hash TEXT NOT NULL,
+                sent_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL
+            );
+            CREATE TABLE sessions (
+                hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+                seen_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            );
+            CREATE INDEX sessions_user ON sessions (user_id);
+            CREATE TABLE sends (day TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, name));
+            CREATE TABLE day_keys (day TEXT PRIMARY KEY, secret TEXT NOT NULL);
+            CREATE TABLE notices (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+            PRAGMA user_version = 1;',
+        );
+    }
+
+    /** Versione 2: persone e codici si trovano dalla casella. Chi aveva due account per la stessa casella ne tiene uno. */
+    private function addMailboxes(): void
+    {
+        $this->db->exec('ALTER TABLE users ADD COLUMN mailbox TEXT; ALTER TABLE codes RENAME COLUMN email TO mailbox;');
+        // Un codice chiesto un attimo prima vale solo se l'indirizzo è rimasto uguale: male che vada se ne chiede un altro.
+        foreach ($this->rows('SELECT id, email, joined_at FROM users ORDER BY pro DESC, id') as $user) {
+            $mailbox = self::mailbox((string) $user['email']);
+            $kept = $this->value('SELECT id FROM users WHERE mailbox = ?', [$mailbox]);
+            if ($kept === null) {
+                $this->run('UPDATE users SET mailbox = ? WHERE id = ?', [$mailbox, $user['id']]);
+                continue;
+            }
+            // Resta il primo in elenco, quindi quello con il Pro; chi era entrato con l'altro resta dentro.
+            $this->run('UPDATE users SET joined_at = COALESCE(joined_at, ?) WHERE id = ?', [$user['joined_at'], $kept]);
+            $this->run('UPDATE sessions SET user_id = ? WHERE user_id = ?', [$kept, $user['id']]);
+            $this->run('DELETE FROM users WHERE id = ?', [$user['id']]);
+        }
+        $this->db->exec('CREATE UNIQUE INDEX users_mailbox ON users (mailbox); PRAGMA user_version = 2;');
     }
 
     /** Butta via codici e sessioni scaduti, i conteggi e le chiavi dei giorni passati, gli avvisi vecchi. */

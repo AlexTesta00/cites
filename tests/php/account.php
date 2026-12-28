@@ -55,6 +55,49 @@ for ($i = 0; $i < Accounts::MAX_ATTEMPTS; $i++) {
 }
 $check('dopo cinque errori nemmeno il codice giusto vale', $last === ['status' => 'expired'] && $db->checkCode('anna@example.com', $fifth['code'], $now + 1002) === ['status' => 'expired']);
 
+echo 'La stessa casella scritta in altri modi' . PHP_EOL;
+$check('per Gmail punti, + e googlemail.com non contano', array_unique(array_map(Accounts::mailbox(...), ['mariorossi@gmail.com', 'mario.rossi@gmail.com', 'm.a.r.i.o.rossi+cites@googlemail.com'])) === ['mariorossi@gmail.com']);
+$check('per gli altri sì', Accounts::mailbox('mario.rossi+a@libero.it') === 'mario.rossi+a@libero.it' && Accounts::mailbox('mario.rossi@gmail.com.esempio.it') === 'mario.rossi@gmail.com.esempio.it' && Accounts::mailbox('') === '');
+$db = new Accounts(':memory:');
+$db->givePro('mariorossi@gmail.com', 'gift', null, $now);
+$code = $db->newCode('mario.rossi@gmail.com', $net, 90, $now);
+$check('i limiti valgono per la casella', $db->newCode('ma.riorossi+2@gmail.com', $net, 90, $now + 10)['status'] === 'wait');
+$mario = $db->checkCode('mario.rossi@gmail.com', $code['code'], $now + 1700);
+$check('trova il Pro che gli era stato dato senza punti', $mario['status'] === 'ok' && (int) $mario['user']['pro'] === 1 && $mario['user']['email'] === 'mario.rossi@gmail.com' && $db->totals() === ['joined' => 1, 'pro' => 1, 'bought' => 0]);
+$again = $db->checkCode('mariorossi@gmail.com', $db->newCode('m.ariorossi@gmail.com', $net, 90, $now + 2000)['code'], $now + 2010);
+$check('e ritrova lo stesso account', $again['status'] === 'ok' && $again['user']['id'] === $mario['user']['id'] && $db->totals()['joined'] === 1);
+$db->takePro('m.a.r.i.o.r.o.s.s.i@gmail.com');
+$check('anche per togliere il Pro', (int) $db->userByEmail('mario.rossi@gmail.com')['pro'] === 0);
+$db->deleteUser((int) $again['user']['id']);
+$check('cancellandosi sparisce del tutto', $db->userByEmail('mariorossi@gmail.com') === null && $db->newCode('mario.rossi@gmail.com', $net, 90, $now + 2020)['status'] === 'ok');
+
+echo 'Archivio della prima versione' . PHP_EOL;
+$file = sys_get_temp_dir() . '/cites-archivio-' . bin2hex(random_bytes(4)) . '.sqlite';
+$old = new PDO('sqlite:' . $file);
+$old->exec('CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, joined_at INTEGER, seen_at INTEGER, pro INTEGER NOT NULL DEFAULT 0, pro_source TEXT, pro_at INTEGER, payment TEXT);
+    CREATE INDEX users_payment ON users (payment);
+    CREATE TABLE codes (email TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL, sent_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL);
+    CREATE TABLE sessions (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE, seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+    CREATE INDEX sessions_user ON sessions (user_id);
+    CREATE TABLE sends (day TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, name));
+    CREATE TABLE day_keys (day TEXT PRIMARY KEY, secret TEXT NOT NULL);
+    CREATE TABLE notices (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    PRAGMA user_version = 1;');
+$tokens = [str_repeat('m', 43), str_repeat('a', 43)];
+$old->exec("INSERT INTO users (id, email, joined_at, seen_at, pro, pro_source, pro_at) VALUES (1, 'mario.rossi@gmail.com', 100, 100, 0, NULL, NULL), (2, 'anna@example.com', 150, 150, 0, NULL, NULL), (3, 'mariorossi@gmail.com', NULL, NULL, 1, 'gift', 200)");
+$old->exec("INSERT INTO sessions VALUES ('" . hash('sha256', $tokens[0]) . "', 1, $now, " . ($now + 9999) . "), ('" . hash('sha256', $tokens[1]) . "', 2, $now, " . ($now + 9999) . ')');
+$old->exec("INSERT INTO codes VALUES ('anna@example.com', 'sale', '" . hash_hmac('sha256', '042917', 'saleanna@example.com') . "', $now, " . ($now + 600) . ', 0)');
+unset($old);
+$db = new Accounts($file);
+$check('due account per la stessa casella diventano uno, con il Pro e la prima data', $db->totals() === ['joined' => 2, 'pro' => 1, 'bought' => 0] && (int) $db->userByEmail('mario.rossi@gmail.com')['id'] === 3 && (int) $db->userByEmail('mario.rossi@gmail.com')['joined_at'] === 100);
+$check('chi era dentro resta dentro', (int) $db->session($tokens[0], $now + 1)['user']['id'] === 3 && (int) $db->session($tokens[1], $now + 1)['user']['id'] === 2);
+$check('un codice già mandato vale ancora', $db->checkCode('anna@example.com', '042917', $now + 5)['status'] === 'ok');
+unset($db);
+$db = new Accounts($file);
+$check('riaprendolo non cambia più niente', $db->totals() === ['joined' => 2, 'pro' => 1, 'bought' => 0] && (int) (new PDO('sqlite:' . $file))->query('PRAGMA user_version')->fetchColumn() === 2);
+unset($db);
+unlink($file);
+
 echo 'Limiti agli invii' . PHP_EOL;
 $db = new Accounts(':memory:');
 $results = [];
@@ -125,6 +168,8 @@ $check('così la posta non è pronta', !(new Mailer($empty->mail, '/niente'))->i
 $whop = ['enabled' => 'si', 'api_key' => 'chiave', 'webhook_secret' => 'ws_prova', 'launch_variant' => 'plan_lancio', 'full_variant' => 'plan_pieno'];
 $full = Settings::from(['owners' => ' Capo@Example.com, non valida, due@example.com', 'whop' => $whop], '/niente');
 $check('riconosce il proprietario', $full->owners === ['capo@example.com', 'due@example.com'] && $full->isOwner('capo@example.com'));
+$gmail = Settings::from(['owners' => 'mario.rossi@gmail.com'], '/niente');
+$check('anche se scrive il suo Gmail senza punti', $gmail->isOwner('mariorossi@gmail.com') && $gmail->isOwner('mario.rossi@gmail.com') && !$gmail->isOwner('mario.rosso@gmail.com') && !$gmail->isOwner('mariorossi@example.com'));
 $check('acquisto aperto solo se acceso e completo', $full->canSell() && !Settings::from(['whop' => ['enabled' => 'no'] + $whop], '/')->canSell() && !Settings::from(['whop' => ['webhook_secret' => ''] + $whop], '/')->canSell());
 $folder = sys_get_temp_dir() . '/cites-config-' . bin2hex(random_bytes(4));
 mkdir($folder);

@@ -78,7 +78,7 @@ final class Settings
 
     public function isOwner(string $email): bool
     {
-        return in_array($email, $this->owners, true);
+        return in_array(Accounts::mailbox($email), array_map(Accounts::mailbox(...), $this->owners), true);
     }
 
     /** L'acquisto si apre solo se è acceso e c'è tutto quello che serve: altrimenti il sito dice "in arrivo". */
